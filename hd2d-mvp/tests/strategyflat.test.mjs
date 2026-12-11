@@ -869,6 +869,21 @@ const underAgainst = (p, season) => p.evaluate(async (season) => {
   for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 250) { sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); n += 3; }
   return n > 3000 ? sum / n : Infinity;
 }, season);
+// What the visible canvas holds at this camera, against the same season picture at the same transform. The
+// fast path does not repaint the complete layer, so checking underPaints alone cannot prove the picture moved.
+const canvasAgainst = (p, view) => p.evaluate(async (view) => {
+  const cv = document.querySelector('.flatstrategy canvas'), season = window.__game.strategy.flatDebug().layers.at(-1);
+  if (!cv || !season) return Infinity;
+  const dpr = cv.width / innerWidth, W = 160, H = 100;
+  const img = await createImageBitmap(await (await fetch(`assets/ai/sandtable/flat/${season}.webp`)).blob());
+  const ref = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }), now = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
+  ref.setTransform(W / cv.width * dpr, 0, 0, H / cv.height * dpr, 0, 0); ref.drawImage(img, view.x, view.y, img.width * view.k, img.height * view.k);
+  now.drawImage(cv, 0, 0, W, H);
+  const a = ref.getImageData(0, 0, W, H).data, b = now.getImageData(0, 0, W, H).data;
+  let sum = 0, n = 0;
+  for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 250) { sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); n += 3; }
+  return n > 3000 ? sum / n : Infinity;
+}, view);
 const SEASON_OF = (m) => ['spring', 'summer', 'autumn', 'winter'][Math.floor(m / 3)];
 
 test('a frame with only flags and rings moving does not paint the picture again; what lies in the picture does', async () => {
@@ -1108,6 +1123,8 @@ test('under the title, which covers the whole window, the pan draws nothing; the
     assert.ok(seen.every((f) => f.paints > a.paints || f.art || f.veil > 0.9 || (f.centre[3] === 255 && f.centre.slice(0, 3).some((v) => v > 12))), `drawn, or covered by the setup's art or the fade: ${JSON.stringify(seen)}`);
     const now = await p.evaluate(() => window.__game.strategy.viewState());
     assert.ok(Math.abs(now.k - seen.at(-1).view.k) < 0.2 && Math.abs(now.x - seen.at(-1).view.x) < 20 && Math.abs(now.y - seen.at(-1).view.y) < 20, `first visible frames follow the current camera: ${JSON.stringify([now, seen.at(-1).view])}`);
+    const mapDiff = await canvasAgainst(p, seen.at(-1).view), shiftedDiff = await canvasAgainst(p, { ...seen.at(-1).view, x: seen.at(-1).view.x + 120 });
+    assert.ok(mapDiff < 35 && mapDiff < shiftedDiff * 0.75, `the visible canvas is the picture at that camera, not a stale bright frame: ${JSON.stringify({ mapDiff, shiftedDiff, view: seen.at(-1).view })}`);
     assert.ok(seen.at(-1).centre[3] === 255 && seen.at(-1).centre.slice(0, 3).some((v) => v > 12), `a picture, not an empty canvas: ${seen.at(-1).centre}`);
     await p.locator('.level', { hasText: 'LEVEL 1' }).click();
     await p.locator('.ruler', { hasText: '刘备' }).click(); await p.locator('.ruler', { hasText: '刘备' }).click();
@@ -1121,6 +1138,8 @@ test('under the title, which covers the whole window, the pan draws nothing; the
     });
     assert.ok(Number.isFinite(campaign.view.k) && Math.abs(campaign.view.k - c.view.k) < 1, 'and in the campaign');
     assert.ok(campaign.centre[3] === 255 && campaign.centre.slice(0, 3).some((v) => v > 12), 'campaign picture is visible');
+    const campaignDiff = await canvasAgainst(p, campaign.view), campaignShifted = await canvasAgainst(p, { ...campaign.view, x: campaign.view.x + 120 });
+    assert.ok(campaignDiff < 35 && campaignDiff < campaignShifted * 0.75, `the campaign canvas is at its camera, not a stale bright frame: ${JSON.stringify({ campaignDiff, campaignShifted, view: campaign.view })}`);
     assert.deepEqual(p.errors, []);
   } finally { await p.context().close(); }
 });
