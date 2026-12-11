@@ -249,12 +249,15 @@ body:not(.phone) .rulers { flex: 0 1 calc(var(--rows, 1) * 312px - 12px); min-he
 .wiki .foot .count { color: var(--dim); }
 .roster-tip { display: none; margin: 4px 14px 0; font-size: 13px; } body[data-input=pad] .roster-tip { display: block; }
 .roster { overflow-y: auto; padding: 4px 8px 10px; flex: 1; min-height: 116px; } /* two rows at least: a short window scrolls the whole panel (.citypanel) instead */
-.off { display: grid; grid-template-columns: 40px 1fr auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 3px; cursor: pointer; }
+.off { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 3px; cursor: pointer; }
 .off:hover, .off.on { background: #ffffff10; }
 .off img { width: 40px; height: 48px; object-fit: cover; object-position: 50% 12%; border: 1px solid var(--rule); border-radius: 2px; background: #000; }
 .off .nm { font-weight: 600; } .off .nm em { font-style: normal; font-size: 14px; color: var(--gold); margin-left: 4px; } .off .nm .army { font-weight: 400; font-size: 13px; color: var(--dim); margin-left: 6px; }
 .off .sub { display: grid; grid-template-columns: repeat(4, max-content); gap: 0 7px; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .off .sub b { font-weight: 500; color: #d8ccb4; margin-left: 1px; }
+.off .sub :is(.lv, .exp) { grid-row: 2; font-size: 12px; line-height: 13px; }
+.off .sub .exp { grid-column: 2 / -1; }
+.off .sub .exp b { color: var(--gold); }
 .off .tr { text-align: right; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; } .off .tr b { color: var(--ink); font-size: 16px; }
 .hint.count b { color: var(--gold); }
 /* placeStrategyHud (app.js) moves `left` out of the city panel's way; max-content so a left past the middle never squeezes the buttons onto two rows */
@@ -1024,6 +1027,18 @@ body[data-screen="strategy"] .topbar.wrap { left: 12px; transform: none; max-wid
 .ocard-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
 .ocard-pair .ocard { grid-template-columns: 132px minmax(0, 1fr); gap: 14px; } .ocard-pair .ocard > img { width: 132px; }
 .ocard-name { margin: 0; font: 22px var(--brush); color: var(--gold); letter-spacing: 2px; }
+.ocard-ability { display: grid; grid-template-columns: 170px minmax(190px, 1fr); gap: 14px; align-items: center; margin: 5px 0 2px; padding: 9px 0 8px; border-top: 1px solid rgb(var(--rule-rgb) / 0.35); border-bottom: 1px solid rgb(var(--rule-rgb) / 0.35); }
+.ocard-radar { width: 170px; aspect-ratio: 1; filter: drop-shadow(0 5px 12px #0006); }
+.radar-chart { display: block; width: 100%; height: 100%; overflow: visible; }
+.radar-grid polygon { fill: #ffffff05; stroke: #d8b46a32; stroke-width: 1; }
+.radar-grid polygon.outer { fill: #f2d48c08; stroke: #d8b46a66; }
+.radar-axes line { stroke: #d8b46a42; stroke-width: 1; }
+.radar-area { stroke: none; }
+.radar-line { stroke: #ffe8a6; stroke-width: 3.2; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 2px #f2d48c); }
+.radar-dots circle { stroke: #1b140d; stroke-width: 1.2; }
+.radar-dots .hp { fill: #f2d48c; } .radar-dots .war { fill: #ff7a62; } .radar-dots .int { fill: #8ec8ff; } .radar-dots .virtue { fill: #8fd46a; }
+.radar-labels text { fill: #eadbb9; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #17110b; stroke-width: 3px; stroke-linejoin: round; }
+.ocard-meters { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 @media (max-width: 900px) { .ocard-pair { grid-template-columns: 1fr; gap: 16px; } }
 .ocard-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .ocard-tags .owner { font-size: 14px; padding: 1px 8px; border-radius: 2px; color: #fff; background: #555; }
@@ -1042,7 +1057,7 @@ body[data-screen="strategy"] .topbar.wrap { left: 12px; transform: none; max-wid
 .ocard-gear span, .ocard-gear b { white-space: nowrap; }
 .ocard-pair .ocard-gear { grid-template-columns: 1fr; gap: 4px; } /* two sheets side by side: one item a row, never a label broken over two lines */
 .ocard .foot { margin-top: auto; }
-@media (max-width: 600px) { .ocard { grid-template-columns: 1fr; } .ocard > img { width: 140px; justify-self: center; } }
+@media (max-width: 600px) { .ocard { grid-template-columns: 1fr; } .ocard > img { width: 140px; justify-self: center; } .ocard-ability { grid-template-columns: 1fr; justify-items: center; gap: 8px; } .ocard-radar { width: 160px; } .ocard-meters { width: 100%; } }
 
 /* ---------- War result ledger ---------- */
 .result.lose h2 { color: #c8c0b0; text-shadow: 0 4px 0 #2a2420; }

@@ -198,12 +198,17 @@ export function banner(text, color, ms = 1100) {
 
 // Officer row used in rosters and pickers.
 export function officerRow(g, id, { on, onclick, extra } = {}) {
-  const o = g.officers[id];
+  const o = g.officers[id], D = data();
+  // The officer card's experience reading (raw ÷ 50), so the city roster shows the same distance to the next level.
+  const exp = o.level >= D.rules.level_exp.length
+    ? t('game.exp_max', { exp: Math.floor(o.exp / 50) })
+    : t('game.exp_next', { exp: Math.floor(o.exp / 50), next: D.rules.level_exp[o.level - 1] / 50 });
   return h('div', { class: `off ${on ? 'on' : ''}`, 'data-id': id, ...(onclick ? pressable(onclick, { 'aria-pressed': on ? 'true' : null }) : {}) },
     avatar(id),
     // 军 on the name line, where a narrow panel has room (侦察 reads a rival's officers here, 霸王之王@devblog 2026-11-25).
     h('div', {}, h('div', { class: 'nm' }, name(id), extra ? h('em', {}, extra) : null, h('small', { class: 'army' }, t('ui.army_tag', { army: armyName(o.army) }))),
-      h('div', { class: 'sub' }, ...[['war', o.war], ['int', o.int], ['virtue', o.virtue], ['loyalty', o.loyalty]].map(([k, v]) => h('span', {}, t(`ui.col.${k}`), h('b', {}, v))))),
+      h('div', { class: 'sub' }, ...[['war', o.war], ['int', o.int], ['virtue', o.virtue], ['loyalty', o.loyalty]].map(([k, v]) => h('span', {}, t(`ui.col.${k}`), h('b', {}, v))),
+        h('span', { class: 'lv' }, t('game.level_tag', { n: o.level })), h('span', { class: 'exp' }, t('game.exp'), h('b', {}, exp)))),
     h('div', { class: 'tr' }, h('b', {}, o.soldiers), h('br'), t('ui.hp_of', { hp: o.hp, max: maxHp(o, id) })));
 }
 // Officer list as the original lays it out: one line per officer, the numbers in aligned columns

@@ -1950,7 +1950,13 @@ async function begin(state, loaded, resume = null, { keepSuspend = false, notice
 
 // Phone: the log box is put away (src/phone.css); each line shows as a toast instead, and the whole log is under ☰ 系统.
 const log = (html) => { const box = $('.logbox'); if (box) box.prepend(h('p', { html })); if (PHONE && !/^<small|^\s*$/.test(html)) toast(html, 2400); };
-const bookPips = () => h('span', { class: 'books' }, Array.from({ length: G.books(g, g.player) }, (_, i) => h('i', { class: i < G.books(g, g.player) - g.books ? 'used' : '' })));
+// The number beside the pips is exact; the pips only show their rough proportion. A large realm can have 20+
+// 命令书, and drawing every one made the middle bar wider than the screen.
+const bookPips = () => {
+  const total = G.books(g, g.player), shown = Math.min(total, 3);
+  const used = total ? Math.max(0, Math.min(shown, Math.round((total - g.books) / total * shown))) : 0;
+  return h('span', { class: 'books' }, Array.from({ length: shown }, (_, i) => h('i', { class: i < used ? 'used' : '' })));
+};
 
 function hud() {
   if (!g || document.body.dataset.screen !== 'strategy') return;
@@ -2335,12 +2341,51 @@ function cityPanel(cid) {
 // Experience as the original shows it (raw / 50, research/experience-evidence.md) with the next level's mark,
 // so a player can see who is close to a level; 等级 8 is the last.
 const expText = (o) => o.level >= 8 ? t('game.exp_max', { exp: Math.floor(o.exp / 50) }) : t('game.exp_next', { exp: Math.floor(o.exp / 50), next: D.rules.level_exp[o.level - 1] / 50 });
+const SVG = 'http://www.w3.org/2000/svg';
+const sEl = (tag, attrs = {}, ...kids) => {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) el.setAttribute(k, v);
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return el;
+};
+// The detail sheet's four-cornered reading of the same numbers as its meters: 体力 (against this officer's
+// own maximum), 武力, 智力 and 人德 (each against 100). It is a detail-sheet aid, so the two-field battle
+// profiles keep their compact meters and leave it out.
+function officerRadar(id) {
+  const o = g.officers[id], cx = 100, cy = 101, r = 61;
+  const dims = [
+    { key: 'hp', label: t('game.hp'), v: Math.max(0, Math.min(1, G.maxHp(o, id) / 100)) },
+    { key: 'war', label: t('game.war'), v: Math.max(0, Math.min(1, o.war / 100)) },
+    { key: 'int', label: t('game.int'), v: Math.max(0, Math.min(1, o.int / 100)) },
+    { key: 'virtue', label: t('game.virtue'), v: Math.max(0, Math.min(1, o.virtue / 100)) },
+  ];
+  const at = (i, d) => {
+    const a = -Math.PI / 2 + i * Math.PI / 2;
+    return [cx + Math.cos(a) * r * d, cy + Math.sin(a) * r * d];
+  };
+  const ring = (d) => dims.map((_, i) => at(i, d).map((v) => v.toFixed(2)).join(',')).join(' ');
+  const shape = dims.map((d, i) => at(i, d.v).map((v) => v.toFixed(2)).join(',')).join(' ');
+  const labels = [[cx, 22, 'middle'], [192, cy + 5, 'end'], [cx, 190, 'middle'], [8, cy + 5, 'start']];
+  return h('div', { class: 'ocard-radar' },
+    sEl('svg', { class: 'radar-chart', viewBox: '0 0 200 200', role: 'img', 'aria-label': dims.map((d) => d.label).join(t('game.dot_sep')) },
+      sEl('defs', {}, sEl('linearGradient', { id: `radar-fill-${id}`, x1: '0', y1: '0', x2: '1', y2: '1' },
+        sEl('stop', { offset: '0', 'stop-color': '#f2d48c', 'stop-opacity': '.42' }),
+        sEl('stop', { offset: '1', 'stop-color': '#c8402f', 'stop-opacity': '.18' }))),
+      sEl('g', { class: 'radar-grid' }, ...[0.25, 0.5, 0.75, 1].map((d) => sEl('polygon', { points: ring(d), class: d === 1 ? 'outer' : null }))),
+      sEl('g', { class: 'radar-axes' }, ...dims.map((_, i) => { const [x, y] = at(i, 1); return sEl('line', { x1: cx, y1: cy, x2: x, y2: y }); })),
+      sEl('polygon', { class: 'radar-area', points: shape, fill: `url(#radar-fill-${id})`, 'data-values': dims.map((d) => d.v.toFixed(3)).join(',') }),
+      sEl('path', { class: 'radar-line', d: `M ${shape.split(' ').join(' L ')} Z`, fill: 'none' }),
+      sEl('g', { class: 'radar-dots' }, ...dims.map((d, i) => { const [x, y] = at(i, d.v); return sEl('circle', { cx: x, cy: y, r: 3.6, class: `radar-dot ${d.key}` }); })),
+      sEl('g', { class: 'radar-labels' }, ...dims.map((d, i) => sEl('text', { x: labels[i][0], y: labels[i][1], 'text-anchor': labels[i][2], class: 'radar-label' }, d.label)))),
+  );
+}
 // One officer's particulars: the 人物志 card, and the 白兵 / 单挑 资料, where `live` carries the battle's own 体力 and
 // soldiers (written back to the record only when the battle ends) and `foot` is left out.
 function officerSheet(id, { live = null, foot = null } = {}) {
   const o = g.officers[id], d = D.officers[id], eq = D.equipment, f = live?.faction ?? G.factionOf(g, id), w = eq[o.weapon], a = eq[24 + o.armor];
   const hp = live?.hp ?? o.hp, soldiers = live?.soldiers ?? o.soldiers;
   const meter = (k, v, max = 100, cls = '') => h('div', { class: `meter ${cls}` }, h('span', {}, k), h('div', { class: 'track' }, h('i', { style: { width: `${Math.max(0, Math.min(100, (100 * v) / max))}%` } })), h('b', {}, max === 100 ? v : `${v}/${max}`));
+  const meters = [meter(t('game.hp'), hp, G.maxHp(o, id), hp < G.maxHp(o, id) / 2 ? 'low' : ''), meter(t('game.war'), o.war, 100, 'war'), meter(t('game.int'), o.int, 100, 'int'), meter(t('game.virtue'), o.virtue, 100, 'vir'), meter(t('game.loyalty'), o.loyalty, 100, o.loyalty < 60 ? 'low' : 'loy')];
   return h('div', { class: 'ocard' },
     face(id),
     h('div', { class: 'ocard-info' },
@@ -2349,7 +2394,7 @@ function officerSheet(id, { live = null, foot = null } = {}) {
         live?.side ? h('span', { class: `tagc ocard-side ${live.mine ? 'me' : 'foe'}` }, t(`game.side_${live.mine ? 'ours' : 'theirs'}_${live.side === 'a' ? 'attack' : 'defend'}`)) : null,
         o.status === G.SERVING ? h('span', { class: 'owner', style: { background: colorOf(f) } }, factionName(f)) : h('span', { class: 'owner' }, { [G.RONIN]: t('game.state_ronin'), [G.UNAPPEARED]: t('game.state_unseen'), [G.DEAD]: t('game.state_dead') }[o.status]),
         G.isRuler(g, id) ? h('span', { class: 'tagc' }, t('game.ruler')) : null, h('span', { class: 'tagc' }, t('game.army_tag', { army: G.armyName(o.army) })), h('span', { class: 'tagc' }, t('game.level_tag', { n: o.level }))),
-      meter(t('game.hp'), hp, G.maxHp(o, id), hp < G.maxHp(o, id) / 2 ? 'low' : ''), meter(t('game.war'), o.war, 100, 'war'), meter(t('game.int'), o.int, 100, 'int'), meter(t('game.virtue'), o.virtue, 100, 'vir'), meter(t('game.loyalty'), o.loyalty, 100, o.loyalty < 60 ? 'low' : 'loy'),
+      live ? meters : h('div', { class: 'ocard-ability' }, officerRadar(id), h('div', { class: 'ocard-meters' }, ...meters)),
       h('div', { class: 'stats ocard-gear' },
         h('div', {}, h('span', {}, t('game.troops')), h('b', {}, soldiers)), h('div', {}, h('span', {}, t('game.exp')), h('b', {}, expText(o))),
         h('div', {}, h('span', {}, t('game.weapon')), h('b', {}, w ? h('img', { class: 'eqi', src: equipIcon(o.weapon), alt: '' }) : null, `${w ? G.equipName(o.weapon) : '—'}`, w ? h('small', {}, t('game.atk', { n: w.atk })) : null)),
