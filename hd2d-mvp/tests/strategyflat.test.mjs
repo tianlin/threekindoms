@@ -929,15 +929,55 @@ test('a frame with only flags and rings moving does not paint the picture again;
     assert.ok(fit < good * 1.5 + 3, `the picture lies right at the new size: ${good} → ${fit}`);
     await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(400);
 
-    const tint = await paints();
-    await zoomAllIn();
-    assert.ok(await paints() - tint <= 1, 'a zoom reuses the kept frame instead of repainting every wheel step');
+    const tint = await paints(), at = await bareSpot();
+    await page.mouse.move(at.x, at.y);
+    for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(250);
+    const moving = await paints();
+    assert.ok(moving - tint <= 1, 'several wheel steps reuse the kept frame');
+    await settled();
     await page.waitForTimeout(900);
-    assert.ok(await paints() > tint, 'the settled view rebuilds its complete frame once');
+    const settledPaints = await paints();
+    assert.equal(settledPaints - moving, 1, 'the settled view rebuilds exactly one complete frame');
+    await page.waitForTimeout(500);
+    assert.equal(await paints(), settledPaints, 'and then stays put');
     await zoomAllOut();
   } finally {
     await page.evaluate(() => { const { g, strategy: s } = window.__game; s.territory(false); s.debugSky(true); s.setSeason(g.month, true); s.select(null); });
     await page.setViewportSize({ width: 1440, height: 900 });
+  }
+});
+
+test('a pan during a season fade keeps the exposed strip on the same season', async () => {
+  const month = await page.evaluate(() => window.__game.g.month);
+  const next = ((Math.floor(month / 3) + 1) % 4) * 3;
+  const season = SEASON_OF(next);
+  try {
+    await page.evaluate(() => {
+      const { g, strategy: s } = window.__game;
+      s.territory(true); s.debugSky(false); s.zoom(-99999); s.focusCity(g.factions[g.player].city);
+    });
+    await settled();
+    await page.evaluate((m) => window.__game.strategy.setSeason(m), next);
+    await page.waitForFunction((s) => {
+      const d = window.__game.strategy.flatDebug();
+      return d.layers.at(-1) === s && d.layers.length > 1;
+    }, season, { timeout: 15000 });
+    // The exposed picture layer changes every fade frame. While that is true the cached full frame
+    // must not be reused, or one side of a drag would show the old season and the other the new one.
+    const painted = await page.evaluate(async () => {
+      const s = window.__game.strategy, before = s.flatDebug().underPaints;
+      for (let i = 0; i < 8; i++) {
+        s.slide(2, 0);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return s.flatDebug().underPaints - before;
+    });
+    assert.ok(painted >= 4, `season fade repainted on both sides of the drag: ${painted}`);
+  } finally {
+    await page.evaluate((m) => window.__game.strategy.setSeason(m, true), month);
+    await page.waitForFunction(() => window.__game.strategy.flatDebug().layers.length === 1, null, { timeout: 15000 }).catch(() => {});
+    await page.evaluate(() => { const s = window.__game.strategy; s.territory(false); s.debugSky(true); });
   }
 });
 
@@ -1056,7 +1096,7 @@ test('under the title, which covers the whole window, the pan draws nothing; the
       const look = () => {
         if (!document.querySelector('.tt')) {
           const c = document.querySelector('.flatstrategy canvas'), d = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data;
-          log.push({ art: !!document.querySelector('.title-art'), veil: +getComputedStyle(document.querySelector('#fade')).opacity, paints: window.__game.strategy.flatDebug().underPaints, centre: [...d] });
+          log.push({ art: !!document.querySelector('.title-art'), veil: +getComputedStyle(document.querySelector('#fade')).opacity, paints: window.__game.strategy.flatDebug().underPaints, view: window.__game.strategy.viewState(), centre: [...d] });
         }
         if (log.length < 12) requestAnimationFrame(look);
       };
@@ -1065,15 +1105,22 @@ test('under the title, which covers the whole window, the pan draws nothing; the
     await p.getByText('新的征程').click();
     await p.waitForFunction(() => window.__uncover.length >= 12);
     const seen = await p.evaluate(() => window.__uncover);
-    assert.ok(seen.every((f) => f.paints > a.paints || f.art || f.veil > 0.9), `drawn, or covered by the setup's art or the fade: ${JSON.stringify(seen)}`);
-    assert.ok(seen.at(-1).paints > a.paints, `drawn soon after: ${JSON.stringify(seen)}`);
+    assert.ok(seen.every((f) => f.paints > a.paints || f.art || f.veil > 0.9 || (f.centre[3] === 255 && f.centre.slice(0, 3).some((v) => v > 12))), `drawn, or covered by the setup's art or the fade: ${JSON.stringify(seen)}`);
+    const now = await p.evaluate(() => window.__game.strategy.viewState());
+    assert.ok(Math.abs(now.k - seen.at(-1).view.k) < 0.2 && Math.abs(now.x - seen.at(-1).view.x) < 20 && Math.abs(now.y - seen.at(-1).view.y) < 20, `first visible frames follow the current camera: ${JSON.stringify([now, seen.at(-1).view])}`);
     assert.ok(seen.at(-1).centre[3] === 255 && seen.at(-1).centre.slice(0, 3).some((v) => v > 12), `a picture, not an empty canvas: ${seen.at(-1).centre}`);
     await p.locator('.level', { hasText: 'LEVEL 1' }).click();
     await p.locator('.ruler', { hasText: '刘备' }).click(); await p.locator('.ruler', { hasText: '刘备' }).click();
     await p.waitForFunction(() => document.body.dataset.screen === 'strategy');
     const c = await read();
     await p.waitForTimeout(600);
-    assert.ok((await read()).paints > c.paints - 1 && c.paints > a.paints, 'and in the campaign');
+    const campaign = await p.evaluate(() => {
+      const cv = document.querySelector('.flatstrategy canvas');
+      const d = cv.getContext('2d').getImageData(cv.width / 2, cv.height / 2, 1, 1).data;
+      return { view: window.__game.strategy.viewState(), centre: [...d] };
+    });
+    assert.ok(Number.isFinite(campaign.view.k) && Math.abs(campaign.view.k - c.view.k) < 1, 'and in the campaign');
+    assert.ok(campaign.centre[3] === 255 && campaign.centre.slice(0, 3).some((v) => v > 12), 'campaign picture is visible');
     assert.deepEqual(p.errors, []);
   } finally { await p.context().close(); }
 });

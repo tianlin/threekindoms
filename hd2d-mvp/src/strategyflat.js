@@ -246,7 +246,7 @@ export async function createStrategyFlat(ctx) {
   const under = document.createElement('canvas'), ug = under.getContext('2d', { alpha: false });
   const underSmall = document.createElement('canvas');
   let underKey = '', underPaints = 0, territoryFocus = false, territoryOn = false, territoryGame = null;
-  let underX = null, underY = null, underK = null, lastDrawX = null, lastDrawY = null, lastDrawK = null, lastMoveAt = 0;
+  let underX = null, underY = null, underK = null, underStyle = '', lastDrawX = null, lastDrawY = null, lastDrawK = null, lastMoveAt = 0;
   let fastLabels = false;
   // The picture without the owners' tint and roads: cheap enough to draw every frame while the map moves or zooms.
   function paintBase(c2, k, x, y) {
@@ -265,10 +265,18 @@ export async function createStrategyFlat(ctx) {
     const wet = skyOn && season.cur.rain > 0.05 ? +season.cur.rain.toFixed(3) : 0;
     if (wet) { c2.globalCompositeOperation = 'multiply'; c2.fillStyle = `rgb(${255 - 76 * wet}, ${255 - 66 * wet}, ${255 - 56 * wet})`; c2.fillRect(0, 0, vw, vh); c2.globalCompositeOperation = 'source-over'; }
   }
-  function paintUnder(k, x, y) {
-    const wet = skyOn && season.cur.rain > 0.05 ? +season.cur.rain.toFixed(3) : 0, hex = table.getHexString();
-    let key = `${k} ${x} ${y} ${cv.width} ${cv.height} ${hex} ${territoryOn ? tintDraws : 0} ${wet} ${roadsOn}`;
+  // The seasonal wash, weather, tint and roads are part of the cached picture. A pan may only reuse it
+  // while this key is unchanged; during a season fade the newly exposed strip must not show a different
+  // season from the cached area.
+  function styleKey() {
+    const wet = skyOn && season.cur.rain > 0.05 ? +season.cur.rain.toFixed(3) : 0;
+    let key = `${table.getHexString()} ${territoryOn ? tintDraws : 0} ${wet} ${roadsOn}`;
     for (const l of layers) key += ` ${l.s}:${l.t}`;
+    return key;
+  }
+  function paintUnder(k, x, y) {
+    const style = styleKey();
+    let key = `${k} ${x} ${y} ${cv.width} ${cv.height} ${style}`;
     if (key === underKey) return;
     underKey = key; underPaints++;
     if (under.width !== cv.width || under.height !== cv.height) { under.width = cv.width; under.height = cv.height; }
@@ -328,6 +336,7 @@ export async function createStrategyFlat(ctx) {
     const us = underSmall.getContext('2d', { alpha: false });
     us.imageSmoothingEnabled = true; us.imageSmoothingQuality = 'medium';
     us.drawImage(under, 0, 0, underSmall.width, underSmall.height);
+    underStyle = style;
   }
   // A pack's towns' pictures, over each season's picture as it fades (so they turn with the season) and under the owners' tint. No
   // road is drawn with them: since 2026-11-21 the pictures carry none, and the 道路 overview and the selected city's beads are the roads.
@@ -346,7 +355,7 @@ export async function createStrategyFlat(ctx) {
     // A pan or zoom is one transform of the picture. Keep the last complete frame (owners' tint and roads
     // included) and move/scale it, while the cheap picture layer fills the newly exposed edges. The full
     // frame is rebuilt once the map has been still for a moment, not once per pointer move or wheel step.
-    const shifted = underX != null && underK != null && (Math.abs(k - underK) > 1e-6 || Math.abs(x - underX) > 0.01 || Math.abs(y - underY) > 0.01);
+    const shifted = underX != null && underK != null && underStyle === styleKey() && (Math.abs(k - underK) > 1e-6 || Math.abs(x - underX) > 0.01 || Math.abs(y - underY) > 0.01);
     if (shifted && now - lastMoveAt <= 700) {
       fastLabels = true;
       const s = k / underK;
