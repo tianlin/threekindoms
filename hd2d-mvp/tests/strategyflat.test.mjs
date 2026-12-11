@@ -931,7 +931,9 @@ test('a frame with only flags and rings moving does not paint the picture again;
 
     const tint = await paints();
     await zoomAllIn();
-    assert.ok(await paints() > tint, 'a zoom');
+    assert.ok(await paints() - tint <= 1, 'a zoom reuses the kept frame instead of repainting every wheel step');
+    await page.waitForTimeout(900);
+    assert.ok(await paints() > tint, 'the settled view rebuilds its complete frame once');
     await zoomAllOut();
   } finally {
     await page.evaluate(() => { const { g, strategy: s } = window.__game; s.territory(false); s.debugSky(true); s.setSeason(g.month, true); s.select(null); });

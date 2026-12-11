@@ -164,6 +164,7 @@ export async function createStrategyFlat(ctx) {
     if (asleep) return; // ready() lays it out for the window as it then is
     dpr = Math.min(FLAT_DPR, devicePixelRatio || 1); vw = innerWidth; vh = innerHeight;
     cv.width = vw * dpr; cv.height = vh * dpr; cv.style.width = `${vw}px`; cv.style.height = `${vh}px`;
+    underX = null;
     kMin = Math.min(vw / (B.x1 - B.x0), vh / (B.y1 - B.y0));
     if (PHONE && !homed) { homed = true; view.z = goal.z = zHome(); }
     hold(); draw();
@@ -243,7 +244,27 @@ export async function createStrategyFlat(ctx) {
   // What does not move from one frame to the next, kept: scaling the picture and stroking the roads are most of a frame at a high pixel ratio, and flags and rings keep every
   // frame from being skipped outright. Painted again only when something in it has changed.
   const under = document.createElement('canvas'), ug = under.getContext('2d', { alpha: false });
+  const underSmall = document.createElement('canvas');
   let underKey = '', underPaints = 0, territoryFocus = false, territoryOn = false, territoryGame = null;
+  let underX = null, underY = null, underK = null, lastDrawX = null, lastDrawY = null, lastDrawK = null, lastMoveAt = 0;
+  let fastLabels = false;
+  // The picture without the owners' tint and roads: cheap enough to draw every frame while the map moves or zooms.
+  function paintBase(c2, k, x, y) {
+    const hex = table.getHexString();
+    c2.setTransform(dpr, 0, 0, dpr, 0, 0); c2.imageSmoothingEnabled = true; c2.imageSmoothingQuality = 'high';
+    c2.globalCompositeOperation = 'source-over'; c2.globalAlpha = 1;
+    c2.fillStyle = `#${hex}`; c2.fillRect(0, 0, vw, vh);
+    for (const { pic, t } of layers) {
+      c2.globalAlpha = t * t * (3 - 2 * t); c2.drawImage(pic, x, y, W * k, H * k);
+      pic.regions?.forEach((rp, i) => { const [rx, ry, rw, rh] = R[i].flat.rect; c2.drawImage(rp, x + rx * k, y + ry * k, rw * k, rh * k); });
+      if (pack) drawPackTowns(c2, pic.towns, k, x, y);
+    }
+    c2.globalAlpha = 1;
+  }
+  function paintWet(c2) {
+    const wet = skyOn && season.cur.rain > 0.05 ? +season.cur.rain.toFixed(3) : 0;
+    if (wet) { c2.globalCompositeOperation = 'multiply'; c2.fillStyle = `rgb(${255 - 76 * wet}, ${255 - 66 * wet}, ${255 - 56 * wet})`; c2.fillRect(0, 0, vw, vh); c2.globalCompositeOperation = 'source-over'; }
+  }
   function paintUnder(k, x, y) {
     const wet = skyOn && season.cur.rain > 0.05 ? +season.cur.rain.toFixed(3) : 0, hex = table.getHexString();
     let key = `${k} ${x} ${y} ${cv.width} ${cv.height} ${hex} ${territoryOn ? tintDraws : 0} ${wet} ${roadsOn}`;
@@ -251,14 +272,7 @@ export async function createStrategyFlat(ctx) {
     if (key === underKey) return;
     underKey = key; underPaints++;
     if (under.width !== cv.width || under.height !== cv.height) { under.width = cv.width; under.height = cv.height; }
-    ug.setTransform(dpr, 0, 0, dpr, 0, 0); ug.imageSmoothingEnabled = true; ug.imageSmoothingQuality = 'high';
-    ug.globalAlpha = 1; ug.fillStyle = `#${hex}`; ug.fillRect(0, 0, vw, vh);
-    for (const { pic, t } of layers) {
-      ug.globalAlpha = t * t * (3 - 2 * t); ug.drawImage(pic, x, y, W * k, H * k);
-      pic.regions?.forEach((rp, i) => { const [rx, ry, rw, rh] = R[i].flat.rect; ug.drawImage(rp, x + rx * k, y + ry * k, rw * k, rh * k); });
-      if (pack) drawPackTowns(ug, pic.towns, k, x, y);
-    }
-    ug.globalAlpha = 1;
+    paintBase(ug, k, x, y);
     if (territoryOn && tintDraws) {
       // Canvas colour blending keeps the picture's luminance and paint instead of covering it with a flat fill.
       const z = THREE.MathUtils.smoothstep(view.z, FLAT_TERRITORY_ZOOM[0], FLAT_TERRITORY_ZOOM[1]), attention = territoryFocus ? TERRITORY_FOCUS_SCALE : 1;
@@ -305,8 +319,15 @@ export async function createStrategyFlat(ctx) {
       ug.setTransform(dpr, 0, 0, dpr, 0, 0); ug.globalAlpha = 1; ug.globalCompositeOperation = 'source-over';
     }
     // The pictures are baked in clear months: rain's grey light goes over the ground, under what must stay legible, as the 3D map's 'rain' and 'storm' lights do.
-    if (wet) { ug.globalCompositeOperation = 'multiply'; ug.fillStyle = `rgb(${255 - 76 * wet}, ${255 - 66 * wet}, ${255 - 56 * wet})`; ug.fillRect(0, 0, vw, vh); ug.globalCompositeOperation = 'source-over'; }
+    paintWet(ug);
     if (roadsOn) { ug.setTransform(dpr * k, 0, 0, dpr * k, dpr * x, dpr * y); drawRoads(ug); }
+    underX = x; underY = y; underK = k;
+    // A half-resolution copy for the few frames a zoom scales the picture.
+    underSmall.width = Math.max(1, Math.round(under.width / 2));
+    underSmall.height = Math.max(1, Math.round(under.height / 2));
+    const us = underSmall.getContext('2d', { alpha: false });
+    us.imageSmoothingEnabled = true; us.imageSmoothingQuality = 'medium';
+    us.drawImage(under, 0, 0, underSmall.width, underSmall.height);
   }
   // A pack's towns' pictures, over each season's picture as it fades (so they turn with the season) and under the owners' tint. No
   // road is drawn with them: since 2026-11-21 the pictures carry none, and the 道路 overview and the selected city's beads are the roads.
@@ -318,8 +339,34 @@ export async function createStrategyFlat(ctx) {
   function draw(dt = 0) {
     if (asleep || document.querySelector('.tt')) return; // the title screen is opaque over the whole window: its pan needs viewState, not a picture repainted every frame nobody can see. Gone, the next frame draws, before it is shown.
     const { k, x, y } = viewState();
-    paintUnder(k, x, y);
-    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.drawImage(under, 0, 0);
+    const now = performance.now();
+    const moving = lastDrawX != null && (Math.abs(k - lastDrawK) > 1e-9 || Math.abs(x - lastDrawX) > 0.01 || Math.abs(y - lastDrawY) > 0.01);
+    if (moving) lastMoveAt = now;
+    lastDrawX = x; lastDrawY = y; lastDrawK = k;
+    // A pan or zoom is one transform of the picture. Keep the last complete frame (owners' tint and roads
+    // included) and move/scale it, while the cheap picture layer fills the newly exposed edges. The full
+    // frame is rebuilt once the map has been still for a moment, not once per pointer move or wheel step.
+    const shifted = underX != null && underK != null && (Math.abs(k - underK) > 1e-6 || Math.abs(x - underX) > 0.01 || Math.abs(y - underY) > 0.01);
+    if (shifted && now - lastMoveAt <= 700) {
+      fastLabels = true;
+      const s = k / underK;
+      // Zooming in about a point near the middle makes the complete cached frame cover the new window;
+      // then the cheap picture layer is not needed at all. Zooming out (or near a window edge) may leave
+      // strips that the cached frame no longer reaches, so draw the current picture underneath those.
+      const covers = (0 - underX) * s + x <= 0.5 && (vw - underX) * s + x >= vw - 0.5
+        && (0 - underY) * s + y <= 0.5 && (vh - underY) * s + y >= vh - 0.5;
+      if (!covers) { paintBase(g, k, x, y); paintWet(g); }
+      else { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = `#${table.getHexString()}`; g.fillRect(0, 0, vw, vh); }
+      g.imageSmoothingQuality = 'medium';
+      const zooming = Math.abs(s - 1) > 0.001, source = zooming ? underSmall : under;
+      const scaleX = s * under.width / source.width, scaleY = s * under.height / source.height;
+      g.setTransform(scaleX, 0, 0, scaleY, dpr * (x - underX * s), dpr * (y - underY * s));
+      g.globalAlpha = 1; g.drawImage(source, 0, 0);
+    } else {
+      fastLabels = false;
+      paintUnder(k, x, y);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.drawImage(under, 0, 0);
+    }
     // Rings and lines in picture px, so they scale with the board; what must stay legible at the whole board is sized in screen px below.
     g.setTransform(dpr * k, 0, 0, dpr * k, dpr * x, dpr * y);
     drawRings();
@@ -394,7 +441,7 @@ export async function createStrategyFlat(ctx) {
   let tintDraws = 0, tintPlayer = -1, borderPaths = null, borderUsed = [], ownerClips = null, landClip = null, ownedClip = null, clipUsed = [];
   function focusTerritory() {
     const on = !!candidates || !!warShow;
-    if (on !== territoryFocus) { territoryFocus = on; if (territoryOn) underKey = ''; }
+    if (on !== territoryFocus) { territoryFocus = on; if (territoryOn) underKey = ''; underX = null; }
   }
   // territoryOnly: one house's land alone (the legend's ruler, app.js), the others' left as if unowned (strategy.js does the same).
   let territoryOnly = null;
@@ -464,7 +511,7 @@ export async function createStrategyFlat(ctx) {
         segment(kinds[q], xs[q], ys[q], x + gx / 2, y + gy / 2);
       }
     }
-    tintG.putImageData(tintPx, 0, 0); tintDraws++;
+    tintG.putImageData(tintPx, 0, 0); tintDraws++; underX = null;
   }
 
   // ---- 道路 overview: one path for all the land and one for the sea, made once; one path, so where two roads meet they do not darken twice.
@@ -730,6 +777,15 @@ export async function createStrategyFlat(ctx) {
     for (const [i, m] of marks.entries()) { const c = cities[i], up = m.h * tagScale() - (m.dy || 0); if (m.h && (!north || c.tag[1] - up / k < north.y - north.h / k)) north = { y: c.tag[1], h: up }; }
     northTag = north;
   }
+  // While the map is moving, collision avoidance and its offsetWidth/Height reads wait for the next still frame.
+  // The tags still follow their anchors and keep their last stepped-up offset.
+  function placeTagsFast() {
+    const { k, x, y } = viewState();
+    for (const [i, m] of marks.entries()) {
+      const c = cities[i], px = Math.round(c.tag[0] * k + x), py = Math.round(c.tag[1] * k + y);
+      m.box.style.transform = `translate(-50%, -100%) translate(${px}px, ${py}px)`;
+    }
+  }
 
   // The city at a screen point: on its model or its ring, the nearest of those, and during a map pick a candidate first.
   const MIN_REACH = 12;
@@ -751,7 +807,9 @@ export async function createStrategyFlat(ctx) {
   function release() {
     if (asleep) return;
     asleep = true;
+    underX = null;
     cv.width = cv.height = under.width = under.height = 0;
+    underSmall.width = underSmall.height = 0;
     if (skyCv) skyCv.width = skyCv.height = 0;
     for (const p of pics.values()) { p.close(); closeTowns(p); }
     pics.clear(); layers = []; trying = flying = null; snap = false; underKey = '';
@@ -818,16 +876,16 @@ export async function createStrategyFlat(ctx) {
       for (let i = pulses.length - 1; i >= 0; i--) if (time - pulses[i].t0 >= 0.9) pulses.splice(i, 1);
       warShow?.tick(dt);
       if (document.hidden) return;
-      draw(Math.min(0.05, dt)); placeTags(dt);
+      draw(Math.min(0.05, dt)); if (fastLabels) placeTagsFast(); else placeTags(dt);
     },
     hover(ndc) { const c = pick(ndc); hoverCity(c ? c.id : null); return c; },
     hoverId(cid) { hoverCity(cid); return cid == null ? null : data.cities[cid]; }, // the gamepad's cursor (app.js)
     click(ndc) { const c = pick(ndc); ctx.onCity(c ? c.id : null); },
-    roads(on) { roadsOn = on; },
+    roads(on) { roadsOn = on; underX = null; },
     get roadsOn() { return roadsOn; },
-    territory(on) { on = !!on; if (territoryOn === on) return; territoryOn = on; if (on && territoryGame) paintTint(territoryGame); underKey = ''; },
+    territory(on) { on = !!on; if (territoryOn === on) return; territoryOn = on; if (on && territoryGame) paintTint(territoryGame); underKey = ''; underX = null; },
     get territoryOn() { return territoryOn; },
-    territoryOf(f = null) { territoryOnly = f; if (territoryOn && territoryGame) { paintTint(territoryGame); underKey = ''; } },
+    territoryOf(f = null) { territoryOnly = f; if (territoryOn && territoryGame) { paintTint(territoryGame); underKey = ''; } underX = null; },
     get territoryOnly() { return territoryOnly; },
     orbit: wander, rotate() {}, // no turning a picture: orbit is the title's pan
     // A left drag (app.js): the map follows the pointer at once.
