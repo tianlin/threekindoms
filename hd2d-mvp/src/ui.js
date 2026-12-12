@@ -200,7 +200,7 @@ export function banner(text, color, ms = 1100) {
 export function officerRow(g, id, { on, onclick, extra } = {}) {
   const o = g.officers[id], D = data();
   // The officer card's experience reading (raw ÷ 50), so the city roster shows the same distance to the next level.
-  const exp = o.level >= D.rules.level_exp.length
+  const exp = o.level >= 8
     ? t('game.exp_max', { exp: Math.floor(o.exp / 50) })
     : t('game.exp_next', { exp: Math.floor(o.exp / 50), next: D.rules.level_exp[o.level - 1] / 50 });
   return h('div', { class: `off ${on ? 'on' : ''}`, 'data-id': id, ...(onclick ? pressable(onclick, { 'aria-pressed': on ? 'true' : null }) : {}) },

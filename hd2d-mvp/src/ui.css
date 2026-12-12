@@ -1039,6 +1039,7 @@ body[data-screen="strategy"] .topbar.wrap { left: 12px; transform: none; max-wid
 .radar-dots .hp { fill: #f2d48c; } .radar-dots .war { fill: #ff7a62; } .radar-dots .int { fill: #8ec8ff; } .radar-dots .virtue { fill: #8fd46a; }
 .radar-labels text { fill: #eadbb9; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #17110b; stroke-width: 3px; stroke-linejoin: round; }
 .ocard-meters { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+@media (max-width: 700px) { .ocard-ability { grid-template-columns: 1fr; justify-items: center; gap: 8px; } .ocard-meters { width: 100%; } }
 @media (max-width: 900px) { .ocard-pair { grid-template-columns: 1fr; gap: 16px; } }
 .ocard-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .ocard-tags .owner { font-size: 14px; padding: 1px 8px; border-radius: 2px; color: #fff; background: #555; }
@@ -1478,19 +1479,8 @@ body[data-input=pad] .tree-pad-hint { display: inline; }
 body[data-input=pad][data-screen=strategy][data-pad-record-keys~="x"] .wikibtn kbd,
 body[data-input=pad][data-screen=strategy][data-pad-record-keys~="view"] .roadsbtn kbd { display: none; }
 
-/* Reserve a second line only for the shortcuts this player assigned. Keep the resource row's intrinsic width. */
+/* Record shortcuts stay in ☰ 系统; laying them under the strategy bar made it a second row with a pad in hand. */
 .record-hints { display: none; }
-body[data-input=pad] .topbar.h-hints { padding-bottom: 26px; }
-body[data-input=pad] .record-hints:not(:empty) {
-  position: absolute; bottom: 3px; left: 8px; right: 8px; display: flex; justify-content: center; gap: 14px;
-  color: var(--dim); font-size: 13px; line-height: 18px;
-}
-.record-hints > span { display: inline-flex; align-items: center; gap: 4px; }
-body[data-input=pad] .record-hints kbd[data-glyph] { margin: 0; }
-body.picking .record-hints { opacity: .55; }
-@media (max-width: 700px) {
-  body[data-input=pad] .record-hints:not(:empty) { gap: 6px; font-size: 12px; }
-}
 
 /* 更新 (src/app.js updateDialog) */
 .modal[data-modal=update] { width: min(520px, 94vw); }

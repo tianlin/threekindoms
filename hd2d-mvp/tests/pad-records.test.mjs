@@ -188,7 +188,7 @@ test('holding confirm while swapping sides keeps the hand settings open', async 
   await p.close();
 });
 
-test('bound keys on the strategy HUD and in the map city picker follow the displayed actions', async () => {
+test('bound keys follow the displayed actions without adding a second top-bar row', async () => {
   const p = await campaign(async ctx => {
     await XBOX(ctx);
     await ctx.addInitScript(() => localStorage.setItem('hd2d-pad-record-keys',
@@ -199,12 +199,7 @@ test('bound keys on the strategy HUD and in the map city picker follow the displ
     const hints = p.locator('.topbar .record-hints');
     for (const width of [1440, 1024]) {
       await p.setViewportSize({ width, height: width === 1440 ? 900 : 600 });
-      assert.ok(await hints.evaluate(el => {
-        const r = el.getBoundingClientRect(), bar = el.parentElement.getBoundingClientRect();
-        return r.width > 0 && r.top >= el.previousElementSibling.getBoundingClientRect().bottom &&
-          r.bottom <= bar.bottom && bar.right <= document.querySelector('.sysmenu-btn').getBoundingClientRect().left;
-      }), 'shortcut legend fits below the buttons and clear of System');
-      await shot(p, 'map-shortcuts-' + width);
+      assert.equal(await hints.isVisible(), false, 'record shortcuts stay in ☰ 系统 instead of making the top bar two rows');
     }
     await cmd(p, '军', '调遣');
     await p.locator('.mappick').waitFor();
@@ -226,7 +221,7 @@ test('bound keys on the strategy HUD and in the map city picker follow the displ
       assert.equal(await p.locator('.roadsbtn').getAttribute('aria-pressed'), roads);
       await padTap(p, 'b');
     }
-    assert.equal(await hints.isVisible(), true);
+    assert.equal(await hints.isVisible(), false);
     assert.deepEqual(await hints.locator('kbd').evaluateAll(keys => keys.map(k => k.dataset.glyph)), ['x', 'view', 'l3', 'r3']);
     assert.match(await hints.innerText(), /记录进度.*读取记录.*快捷存档.*快捷读档/s);
     assert.equal(await hints.locator('button, [tabindex]').count(), 0);

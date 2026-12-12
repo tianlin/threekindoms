@@ -1952,9 +1952,12 @@ async function begin(state, loaded, resume = null, { keepSuspend = false, notice
 const log = (html) => { const box = $('.logbox'); if (box) box.prepend(h('p', { html })); if (PHONE && !/^<small|^\s*$/.test(html)) toast(html, 2400); };
 // The number beside the pips is exact; the pips only show their rough proportion. A large realm can have 20+
 // 命令书, and drawing every one made the middle bar wider than the screen.
+const BOOK_PIPS = 3;
+const bookPipUsed = (total, left, shown = Math.min(total, BOOK_PIPS)) => total
+  ? Math.max(0, Math.min(shown, Math.round((total - left) / total * shown)))
+  : 0;
 const bookPips = () => {
-  const total = G.books(g, g.player), shown = Math.min(total, 3);
-  const used = total ? Math.max(0, Math.min(shown, Math.round((total - g.books) / total * shown))) : 0;
+  const total = G.books(g, g.player), shown = Math.min(total, BOOK_PIPS), used = bookPipUsed(total, g.books, shown);
   return h('span', { class: 'books' }, Array.from({ length: shown }, (_, i) => h('i', { class: i < used ? 'used' : '' })));
 };
 
@@ -2594,7 +2597,10 @@ const doing = (act, sub) => t('cmd.doing', { what: act === 'develop' && DOING[su
 function cmdVignette(result, cid, sub, onShow, part, books = 1) {
   const text = curAct === 'save' ? recordText(g.year, g.month, name(g.factions[g.player].ruler)) : null;
   return playVignette({ scene: sceneFor(curAct, sub), caption: doing(curAct, sub), result, audio, text, onShow, part, books, onBook: () => {
-    for (const pip of [...$$('.topbar .books i:not(.used)')].slice(-books)) pip.classList.add('used', 'burn');
+    const total = G.books(g, g.player), shown = Math.min(total, BOOK_PIPS), used = bookPipUsed(total, Math.max(0, g.books - books), shown);
+    const pips = [...$$('.topbar .books i')];
+    pips.forEach((pip, i) => pip.classList.toggle('used', i < used));
+    for (const pip of pips.slice(Math.max(0, used - books), used)) pip.classList.add('burn');
     const n = $('.topbar .books + b'); if (n) n.textContent = Math.max(0, g.books - books);
   } });
 }

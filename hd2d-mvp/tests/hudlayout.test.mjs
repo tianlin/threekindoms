@@ -117,8 +117,33 @@ test('many command books keep the strategy top bar to one row inside the screen'
     assert.ok(Math.abs(r.viewsTop - r.dateTop) < 10, `the view buttons stay on the bar's first row: ${JSON.stringify(r)}`);
     assert.ok(r.bar.left >= 0 && r.bar.right <= 1463, `the bar stays inside the window: ${JSON.stringify(r)}`);
     assert.ok(r.bar.right <= r.sys.left - 9 || r.bar.bottom <= r.sys.top, `the bar stays clear of ☰ 系统: ${JSON.stringify(r)}`);
+    await page.evaluate(() => {
+      document.body.dataset.input = 'pad';
+      const hints = document.querySelector('.topbar .record-hints');
+      hints.replaceChildren(...['记录', '读取', '快速记录', '快速读取'].map((label) => {
+        const span = document.createElement('span');
+        span.append(document.createElement('kbd'), document.createTextNode(label));
+        return span;
+      }));
+      dispatchEvent(new Event('resize'));
+    });
+    await page.waitForTimeout(100);
+    const pad = await page.evaluate(() => {
+      const bar = document.querySelector('.topbar').getBoundingClientRect();
+      const date = document.querySelector('.topbar .date').getBoundingClientRect();
+      const views = document.querySelector('.topbar .tbtns').getBoundingClientRect();
+      return { barH: bar.height, viewsTop: views.top, dateTop: date.top, hints: getComputedStyle(document.querySelector('.topbar .record-hints')).display };
+    });
+    assert.equal(pad.hints, 'none', 'record shortcuts stay in ☰ 系统 instead of adding a second top-bar row');
+    assert.ok(pad.barH < 50, `a gamepad does not make the top bar taller: ${JSON.stringify(pad)}`);
+    assert.ok(Math.abs(pad.viewsTop - pad.dateTop) < 10, `a gamepad keeps the view buttons on the first row: ${JSON.stringify(pad)}`);
   } finally {
-    await page.evaluate((books) => { window.__game.G.data().rules.books.splice(0, books.length, ...books); window.__game.debug.hud(); }, books);
+    await page.evaluate((books) => {
+      window.__game.G.data().rules.books.splice(0, books.length, ...books);
+      document.body.dataset.input = 'mouse';
+      document.querySelector('.topbar .record-hints')?.replaceChildren();
+      window.__game.debug.hud();
+    }, books);
     await page.setViewportSize({ width: 1600, height: 900 });
   }
 });

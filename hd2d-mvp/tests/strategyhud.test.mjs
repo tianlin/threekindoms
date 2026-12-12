@@ -36,7 +36,7 @@ test('the city panel gives 武将 and 正规军, and the 市集 keeps its prices
     const { g, G } = window.__game, D = G.data();
     return [...document.querySelectorAll('.citypanel .roster .off')].map((row) => {
       const o = g.officers[Number(row.dataset.id)];
-      const exp = o.level >= D.rules.level_exp.length
+      const exp = o.level >= 8
         ? `${Math.floor(o.exp / 50)}（满级）`
         : `${Math.floor(o.exp / 50)}／${D.rules.level_exp[o.level - 1] / 50}`;
       return {
@@ -95,6 +95,27 @@ test('an officer detail sheet draws the four abilities as a radar', async () => 
   const radial = r.points.map(([x, y]) => Math.hypot((x - 100) / 61, (y - 101) / 61));
   assert.ok(radial.every((v, i) => Math.abs(v - r.values[i]) < 0.01), `the corners sit on the four actual values: ${JSON.stringify({ radial, values: r.values })}`);
   await page.getByRole('button', { name: '关闭', exact: true }).click();
+});
+
+test('roster experience shows the next threshold at level 7 and max only at level 8', async () => {
+  const own = await page.evaluate(() => window.__game.g.factions[window.__game.g.player].city);
+  await clickCity(own);
+  const id = await page.evaluate((cid) => window.__game.g.cities[cid].officers[0], own);
+  const was = await page.evaluate((id) => { const o = window.__game.g.officers[id]; return { level: o.level, exp: o.exp }; }, id);
+  try {
+    const exp = async (level, value) => {
+      await page.evaluate(({ id, level, value }) => {
+        Object.assign(window.__game.g.officers[id], { level, exp: value });
+        window.__game.debug.hud();
+      }, { id, level, value });
+      await page.waitForTimeout(50);
+      return page.locator(`.citypanel .roster .off[data-id="${id}"] .sub .exp`).textContent();
+    };
+    assert.equal(await exp(7, 10000), '经验200／300');
+    assert.equal(await exp(8, 20000), '经验400（满级）');
+  } finally {
+    await page.evaluate(({ id, was }) => { Object.assign(window.__game.g.officers[id], was); window.__game.debug.hud(); }, { id, was });
+  }
 });
 
 test('the standings sit over the log, which folds to its newest line and is remembered folded', async () => {
