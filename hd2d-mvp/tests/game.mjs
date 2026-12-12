@@ -99,6 +99,12 @@ export async function warRest(page, { jump = false } = {}) {
   await page.waitForFunction(() => window.__game.war.viewState().still, null, { timeout: 20000 });
 }
 
+// Once the strategy view is still, wait for draw() to finish replacing the transformed frame.
+export async function waitForStrategyFrame(page) {
+  const rebuilt = await page.waitForFunction(() => window.__game.strategy.flatDebug?.()?.fastPath !== true, null, { timeout: 20000 });
+  await rebuilt.dispose();
+}
+
 // Starts a new campaign as `ruler` on LEVEL 1, as a player would, and waits for the player's first turn: the
 // factions before the player's take their turns first, and a test must not run alongside them. Their 「战略中」
 // plaques are clicked away as they come, as a player may (a click or Enter ends one, src/app.js io.aiTurn), so
