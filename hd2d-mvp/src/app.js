@@ -2055,21 +2055,24 @@ addEventListener('resize', () => placeStrategyHud());
 // button itself, not its .sysbtns wrapper: the open menu sits in that wrapper and widens it leftward and down, and a placement while
 // it is open (a resize, the bar's own text changing) would have fitted the bar to the menu and left it so once the menu closed.
 function fitTopbar(bar, GAP, EDGE) {
+  const sys = visibleRect($('.sysmenu-btn')), r = visibleRect(bar);
+  if (!sys || !r) return;
+  if (document.body.dataset.input === 'pad') {
+    // Measure in the zoomed coordinate system without removing the current zoom: doing that on every
+    // ResizeObserver callback made the fitted bar visibly breathe.
+    const zoom = Number.parseFloat(getComputedStyle(bar).zoom) || 1;
+    const natural = Math.max(bar.scrollWidth, r.width / zoom);
+    const room = Math.max(0, Math.floor(sys.left - GAP - EDGE));
+    const want = natural > room ? Math.max(0.85, room / natural) : 1;
+    if (Math.abs(zoom - want) > 0.001) bar.style.zoom = String(want);
+    bar.style.setProperty('--bar-room', `${want < 1 ? Math.ceil(natural + 2) : room}px`);
+    bar.classList.add('wrap');
+    return;
+  }
   bar.classList.remove('wrap');
   bar.style.removeProperty('zoom');
-  const sys = visibleRect($('.sysmenu-btn')), r = visibleRect(bar);
-  if (!sys || !r || (r.left >= EDGE && (r.right <= sys.left - GAP || r.top >= sys.bottom))) return;
-  const room = Math.max(0, Math.floor(sys.left - GAP - EDGE));
-  bar.style.setProperty('--bar-room', `${room}px`);
-  // A pad widens ☰ 系统, and a large realm's resources and command-book reading can leave only a few pixels.
-  // Shrink the bar just enough to keep every item, rather than dropping content or wrapping the view buttons.
-  if (document.body.dataset.input === 'pad' && r.width > room) {
-    const zoom = Math.max(0.85, room / r.width);
-    bar.style.zoom = String(zoom);
-    // max-width is inside the zoomed coordinate system: give the flex line the full unscaled content width,
-    // or the scaled max-width would narrow it a second time and force the view buttons onto another row.
-    bar.style.setProperty('--bar-room', `${Math.ceil(r.width + 2)}px`);
-  }
+  if (r.left >= EDGE && (r.right <= sys.left - GAP || r.top >= sys.bottom)) return;
+  bar.style.setProperty('--bar-room', `${Math.max(0, Math.floor(sys.left - GAP - EDGE))}px`);
   bar.classList.add('wrap');
 }
 hud.log = [];

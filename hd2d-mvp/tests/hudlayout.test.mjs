@@ -139,6 +139,17 @@ test('many command books keep the strategy top bar to one row inside the screen'
     assert.ok(pad.barH < 50, `a gamepad does not make the top bar taller: ${JSON.stringify(pad)}`);
     assert.ok(Math.abs(pad.viewsTop - pad.dateTop) < 10, `a gamepad keeps the view buttons on the first row: ${JSON.stringify(pad)}`);
     assert.ok(+pad.zoom < 1, `a wide gamepad bar shrinks only when needed: ${JSON.stringify(pad)}`);
+    const frames = await page.evaluate(async () => {
+      const bar = document.querySelector('.topbar'), out = [];
+      for (let i = 0; i < 12; i++) {
+        dispatchEvent(new Event('resize'));
+        await new Promise((r) => requestAnimationFrame(r));
+        const b = bar.getBoundingClientRect();
+        out.push([b.left, b.width, b.height, +getComputedStyle(bar).zoom]);
+      }
+      return out;
+    });
+    for (let i = 1; i < frames.length; i++) assert.deepEqual(frames[i], frames[0], 'the fitted gamepad bar stays put instead of breathing');
   } finally {
     await page.evaluate((books) => {
       window.__game.G.data().rules.books.splice(0, books.length, ...books);
