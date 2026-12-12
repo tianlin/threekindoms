@@ -2063,7 +2063,13 @@ function fitTopbar(bar, GAP, EDGE) {
   bar.style.setProperty('--bar-room', `${room}px`);
   // A pad widens ☰ 系统, and a large realm's resources and command-book reading can leave only a few pixels.
   // Shrink the bar just enough to keep every item, rather than dropping content or wrapping the view buttons.
-  if (document.body.dataset.input === 'pad' && r.width > room) bar.style.zoom = String(Math.max(0.85, room / r.width));
+  if (document.body.dataset.input === 'pad' && r.width > room) {
+    const zoom = Math.max(0.85, room / r.width);
+    bar.style.zoom = String(zoom);
+    // max-width is inside the zoomed coordinate system: give the flex line the full unscaled content width,
+    // or the scaled max-width would narrow it a second time and force the view buttons onto another row.
+    bar.style.setProperty('--bar-room', `${Math.ceil(r.width + 2)}px`);
+  }
   bar.classList.add('wrap');
 }
 hud.log = [];
