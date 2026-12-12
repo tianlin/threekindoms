@@ -119,6 +119,7 @@ test('many command books keep the strategy top bar to one row inside the screen'
     assert.ok(r.bar.right <= r.sys.left - 9 || r.bar.bottom <= r.sys.top, `the bar stays clear of ☰ 系统: ${JSON.stringify(r)}`);
     await page.evaluate(() => {
       document.body.dataset.input = 'pad';
+      document.querySelector('.topbar .res').style.minWidth = '600px';
       const hints = document.querySelector('.topbar .record-hints');
       hints.replaceChildren(...['记录', '读取', '快速记录', '快速读取'].map((label) => {
         const span = document.createElement('span');
@@ -132,7 +133,7 @@ test('many command books keep the strategy top bar to one row inside the screen'
       const bar = document.querySelector('.topbar').getBoundingClientRect();
       const date = document.querySelector('.topbar .date').getBoundingClientRect();
       const views = document.querySelector('.topbar .tbtns').getBoundingClientRect();
-      return { barH: bar.height, viewsTop: views.top, dateTop: date.top, hints: getComputedStyle(document.querySelector('.topbar .record-hints')).display };
+      return { barH: bar.height, viewsTop: views.top, dateTop: date.top, hints: getComputedStyle(document.querySelector('.topbar .record-hints')).display, zoom: getComputedStyle(document.querySelector('.topbar')).zoom };
     });
     assert.equal(pad.hints, 'none', 'record shortcuts stay in ☰ 系统 instead of adding a second top-bar row');
     assert.ok(pad.barH < 50, `a gamepad does not make the top bar taller: ${JSON.stringify(pad)}`);
@@ -141,6 +142,7 @@ test('many command books keep the strategy top bar to one row inside the screen'
     await page.evaluate((books) => {
       window.__game.G.data().rules.books.splice(0, books.length, ...books);
       document.body.dataset.input = 'mouse';
+      document.querySelector('.topbar .res').style.removeProperty('min-width');
       document.querySelector('.topbar .record-hints')?.replaceChildren();
       window.__game.debug.hud();
     }, books);

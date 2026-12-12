@@ -2056,9 +2056,14 @@ addEventListener('resize', () => placeStrategyHud());
 // it is open (a resize, the bar's own text changing) would have fitted the bar to the menu and left it so once the menu closed.
 function fitTopbar(bar, GAP, EDGE) {
   bar.classList.remove('wrap');
+  bar.style.removeProperty('zoom');
   const sys = visibleRect($('.sysmenu-btn')), r = visibleRect(bar);
   if (!sys || !r || (r.left >= EDGE && (r.right <= sys.left - GAP || r.top >= sys.bottom))) return;
-  bar.style.setProperty('--bar-room', `${Math.max(0, Math.floor(sys.left - GAP - EDGE))}px`);
+  const room = Math.max(0, Math.floor(sys.left - GAP - EDGE));
+  bar.style.setProperty('--bar-room', `${room}px`);
+  // A pad widens ☰ 系统, and a large realm's resources and command-book reading can leave only a few pixels.
+  // Shrink the bar just enough to keep every item, rather than dropping content or wrapping the view buttons.
+  if (document.body.dataset.input === 'pad' && r.width > room) bar.style.zoom = String(Math.max(0.85, room / r.width));
   bar.classList.add('wrap');
 }
 hud.log = [];
