@@ -94,3 +94,70 @@ test('the still stands beside the list, clear of the panels', async () => {
   assert.deepEqual(r, { over: [], beside: true, in: true });
   await page.mouse.move(3, 3);
 });
+
+test('many command books keep the strategy top bar to one row inside the screen', async () => {
+  const books = await page.evaluate(() => window.__game.G.data().rules.books.slice());
+  try {
+    await page.setViewportSize({ width: 1463, height: 823 });
+    await page.waitForFunction(() => innerWidth === 1463);
+    await page.evaluate(() => {
+      const { g, debug, G } = window.__game;
+      G.data().rules.books.fill(20);
+      g.books = 17;
+      debug.hud();
+    });
+    await page.waitForTimeout(150);
+    const r = await page.evaluate(() => {
+      const rect = (e) => { const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; };
+      const bar = document.querySelector('.topbar'), sys = document.querySelector('.sysmenu-btn');
+      const date = bar.querySelector('.date'), views = bar.querySelector('.tbtns');
+      return { bar: rect(bar), sys: rect(sys), dateTop: rect(date).top, viewsTop: rect(views).top, pips: bar.querySelectorAll('.books i').length };
+    });
+    assert.equal(r.pips, 3, 'the pips stay a compact proportion, while the exact number remains beside them');
+    assert.ok(Math.abs(r.viewsTop - r.dateTop) < 10, `the view buttons stay on the bar's first row: ${JSON.stringify(r)}`);
+    assert.ok(r.bar.left >= 0 && r.bar.right <= 1463, `the bar stays inside the window: ${JSON.stringify(r)}`);
+    assert.ok(r.bar.right <= r.sys.left - 9 || r.bar.bottom <= r.sys.top, `the bar stays clear of ☰ 系统: ${JSON.stringify(r)}`);
+    await page.evaluate(() => {
+      document.body.dataset.input = 'pad';
+      document.querySelector('.topbar .res').style.minWidth = '700px';
+      const hints = document.querySelector('.topbar .record-hints');
+      hints.replaceChildren(...['记录', '读取', '快速记录', '快速读取'].map((label) => {
+        const span = document.createElement('span');
+        span.append(document.createElement('kbd'), document.createTextNode(label));
+        return span;
+      }));
+      dispatchEvent(new Event('resize'));
+    });
+    await page.waitForTimeout(100);
+    const pad = await page.evaluate(() => {
+      const bar = document.querySelector('.topbar').getBoundingClientRect();
+      const date = document.querySelector('.topbar .date').getBoundingClientRect();
+      const views = document.querySelector('.topbar .tbtns').getBoundingClientRect();
+      return { barH: bar.height, viewsTop: views.top, dateTop: date.top, hints: getComputedStyle(document.querySelector('.topbar .record-hints')).display, zoom: getComputedStyle(document.querySelector('.topbar')).zoom };
+    });
+    assert.equal(pad.hints, 'none', 'record shortcuts stay in ☰ 系统 instead of adding a second top-bar row');
+    assert.ok(pad.barH < 50, `a gamepad does not make the top bar taller: ${JSON.stringify(pad)}`);
+    assert.ok(Math.abs(pad.viewsTop - pad.dateTop) < 10, `a gamepad keeps the view buttons on the first row: ${JSON.stringify(pad)}`);
+    assert.ok(+pad.zoom < 1, `a wide gamepad bar shrinks only when needed: ${JSON.stringify(pad)}`);
+    const frames = await page.evaluate(async () => {
+      const bar = document.querySelector('.topbar'), out = [];
+      for (let i = 0; i < 12; i++) {
+        dispatchEvent(new Event('resize'));
+        await new Promise((r) => requestAnimationFrame(r));
+        const b = bar.getBoundingClientRect();
+        out.push([b.left, b.width, b.height, +getComputedStyle(bar).zoom]);
+      }
+      return out;
+    });
+    for (let i = 1; i < frames.length; i++) assert.deepEqual(frames[i], frames[0], 'the fitted gamepad bar stays put instead of breathing');
+  } finally {
+    await page.evaluate((books) => {
+      window.__game.G.data().rules.books.splice(0, books.length, ...books);
+      document.body.dataset.input = 'mouse';
+      document.querySelector('.topbar .res').style.removeProperty('min-width');
+      document.querySelector('.topbar .record-hints')?.replaceChildren();
+      window.__game.debug.hud();
+    }, books);
+    await page.setViewportSize({ width: 1600, height: 900 });
+  }
+});
