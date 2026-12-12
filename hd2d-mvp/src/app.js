@@ -2057,23 +2057,18 @@ addEventListener('resize', () => placeStrategyHud());
 function fitTopbar(bar, GAP, EDGE) {
   const sys = visibleRect($('.sysmenu-btn')), r = visibleRect(bar);
   if (!sys || !r) return;
-  if (document.body.dataset.input === 'pad') {
-    // Measure in the zoomed coordinate system without removing the current zoom: doing that on every
-    // ResizeObserver callback made the fitted bar visibly breathe.
-    const zoom = Number.parseFloat(getComputedStyle(bar).zoom) || 1;
-    const natural = Math.max(bar.scrollWidth, r.width / zoom);
-    const room = Math.max(0, Math.floor(sys.left - GAP - EDGE));
-    const want = natural > room ? Math.max(0.85, room / natural) : 1;
-    if (Math.abs(zoom - want) > 0.001) bar.style.zoom = String(want);
-    bar.style.setProperty('--bar-room', `${want < 1 ? Math.ceil(natural + 2) : room}px`);
-    bar.classList.add('wrap');
-    return;
-  }
-  bar.classList.remove('wrap');
-  bar.style.removeProperty('zoom');
-  if (r.left >= EDGE && (r.right <= sys.left - GAP || r.top >= sys.bottom)) return;
-  bar.style.setProperty('--bar-room', `${Math.max(0, Math.floor(sys.left - GAP - EDGE))}px`);
-  bar.classList.add('wrap');
+  const zoom = Number.parseFloat(getComputedStyle(bar).zoom) || 1;
+  const natural = Math.max(bar.scrollWidth, r.width / zoom);
+  const room = Math.max(0, Math.floor(sys.left - GAP - EDGE));
+  // Width that still fits with the bar centred and clear of ☰ 系统.
+  const centredRoom = Math.max(0, 2 * Math.min(innerWidth / 2 - EDGE, sys.left - GAP - innerWidth / 2));
+  const wrap = natural > centredRoom;
+  const wantZoom = wrap && natural > room ? Math.max(0.85, room / natural) : 1;
+  const wantRoom = wrap && wantZoom < 1 ? Math.ceil(natural + 2) : room;
+  if (Math.abs(zoom - wantZoom) > 0.001) bar.style.zoom = String(wantZoom);
+  if (bar.style.getPropertyValue('--bar-room') !== `${wantRoom}px`) bar.style.setProperty('--bar-room', `${wantRoom}px`);
+  // Reasserting the same mode or custom property on every ResizeObserver callback caused the bar to jitter.
+  if (bar.classList.contains('wrap') !== wrap) bar.classList.toggle('wrap', wrap);
 }
 hud.log = [];
 function addLog(x) { hud.log.push(x); if (hud.log.length > 80) hud.log.shift(); log(x); }
