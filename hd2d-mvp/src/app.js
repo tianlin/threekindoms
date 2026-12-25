@@ -2,7 +2,7 @@
 // io bridge the rules core (core/game.js run loop) calls for events, AI turns, wars and the player turn.
 // lang.js first: in 繁體 it patches the page's text sinks before any module below writes to them.
 import { toHans, lang, savedLang, setLang, LANGS, rawText } from './lang.js';
-import { t, tn } from './core/i18n.js';
+import { t, tn, has } from './core/i18n.js';
 import { actName } from './acts.js';
 import { viewport } from './viewport.js';
 import { syncHas } from './hasstate.js'; // the state classes phone.css and ui.css select in place of :has() (old Android WebViews)
@@ -2449,8 +2449,8 @@ function officerRadar(id) {
   );
 }
 // One officer's particulars: the 人物志 card, and the 白兵 / 单挑 资料, where `live` carries the battle's own 体力 and
-// soldiers (written back to the record only when the battle ends) and `foot` is left out.
-function officerSheet(id, { live = null, foot = null } = {}) {
+// soldiers (written back to the record only when the battle ends).
+function officerSheet(id, { live = null, history = null } = {}) {
   const o = g.officers[id], d = D.officers[id], eq = D.equipment, f = live?.faction ?? G.factionOf(g, id), w = eq[o.weapon], a = eq[24 + o.armor];
   const hp = live?.hp ?? o.hp, soldiers = live?.soldiers ?? o.soldiers;
   const meter = (k, v, max = 100, cls = '') => h('div', { class: `meter ${cls}` }, h('span', {}, k), h('div', { class: 'track' }, h('i', { style: { width: `${Math.max(0, Math.min(100, (100 * v) / max))}%` } })), h('b', {}, max === 100 ? v : `${v}/${max}`));
@@ -2468,11 +2468,32 @@ function officerSheet(id, { live = null, foot = null } = {}) {
         h('div', {}, h('span', {}, t('game.troops')), h('b', {}, soldiers)), h('div', {}, h('span', {}, t('game.exp')), h('b', {}, expText(o))),
         h('div', {}, h('span', {}, t('game.weapon')), h('b', {}, w ? h('img', { class: 'eqi', src: equipIcon(o.weapon), alt: '' }) : null, `${w ? G.equipName(o.weapon) : '—'}`, w ? h('small', {}, t('game.atk', { n: w.atk })) : null)),
         h('div', {}, h('span', {}, t('game.armor')), h('b', {}, a ? h('img', { class: 'eqi', src: equipIcon(24 + o.armor), alt: '' }) : null, `${a ? G.equipName(24 + o.armor) : '—'}`, a ? h('small', {}, t('game.dfn', { n: a.dfn })) : null))),
-      live ? null : h('p', { class: 'hint' }, t('game.debut_year', { y: d.year }), debutShown(id) ? `${t('game.dot_sep')}${debutText(id)}` : '', o.status === G.UNAPPEARED && talentMode === 'all' ? `${t('game.dot_sep')}${waitText(id)[0]}` : ''),
-      foot));
+      live ? null : h('div', { class: 'ocard-meta' },
+        h('p', { class: 'hint' }, t('game.debut_year', { y: d.year }), debutShown(id) ? `${t('game.dot_sep')}${debutText(id)}` : '', o.status === G.UNAPPEARED && talentMode === 'all' ? `${t('game.dot_sep')}${waitText(id)[0]}` : ''),
+        history ? h('button', {
+          class: 'btn mini history-toggle',
+          'aria-expanded': 'false',
+          'aria-controls': `officer-history-${id}`,
+          onclick: (e) => history.toggle(e.currentTarget),
+        }, t('game.history_description')) : null)));
 }
 async function officerCard(id) {
-  await modal(name(id), (close) => officerSheet(id, { foot: h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => close() }, t('game.close'))) }), { wide: true });
+  await modal(name(id), (close) => {
+    const key = `officer_profile.${D.officers[id].key}`;
+    let open = false;
+    const showHistory = has(key) || has(key, 'zh-Hans') || has(key, 'en');
+    const aside = showHistory ? h('aside', { class: 'officer-history', id: `officer-history-${id}`, 'aria-labelledby': `officer-history-title-${id}`, hidden: true },
+      h('h4', { id: `officer-history-title-${id}` }, t('game.history_description_title')),
+      h('p', {}, t(key))) : null;
+    const sheet = officerSheet(id, { history: showHistory ? { toggle: (button) => {
+      open = !open;
+      aside.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+      button.textContent = open ? t('game.history_description_close') : t('game.history_description');
+      if (open) aside.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+    } } : null });
+    return [h('div', { class: 'officer-history-layout' }, sheet, aside), h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => close() }, t('game.close'))) ];
+  }, { wide: true, id: 'officer-card' });
 }
 // The 白兵 / 单挑 资料 (feedback R09, 2026-11-02; the original's 单挑 menu has it): both generals side by side in the order given
 // (tacticalhud.js: the attacker left, the defender right, as they stand on the screen), each marked 我军 / 敌军 and 攻 / 守.

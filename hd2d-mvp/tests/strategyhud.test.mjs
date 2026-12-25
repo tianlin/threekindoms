@@ -4,7 +4,10 @@
 // on the map without a list for the mouse, the keys and the pad keeping theirs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { startGame, newCampaign, cmd } from './game.mjs';
+
+const PROFILES = JSON.parse(readFileSync(new URL('../locales/zh-Hans/officer_profile.json', import.meta.url), 'utf8'));
 
 let game, page;
 before(async () => { game = await startGame({ width: 1440, height: 900 }); page = await game.open(); await newCampaign(page, '孙策'); }, { timeout: 180000 });
@@ -116,6 +119,38 @@ test('an officer detail sheet draws the four abilities as a radar', async () => 
   } finally {
     await page.getByRole('button', { name: '关闭', exact: true }).click();
     await page.evaluate(({ id, hp }) => { window.__game.g.officers[id].hp = hp; window.__game.debug.hud(); }, { id, hp });
+  }
+});
+
+test('an officer card unfolds the biography in place, with the toggle\'s aria state', async () => {
+  const own = await page.evaluate(() => window.__game.g.factions[window.__game.g.player].city);
+  await clickCity(own);
+  const { id, key } = await page.evaluate((cid) => {
+    const { g, G } = window.__game, id = g.cities[cid].officers[0];
+    return { id, key: G.data().officers[id].key };
+  }, own);
+  await page.locator(`.citypanel .roster .off[data-id="${id}"]`).click();
+  await page.waitForSelector('.shade .ocard');
+  try {
+    const toggle = page.locator('.shade .history-toggle'), aside = page.locator(`.shade #officer-history-${id}`);
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle.getAttribute('aria-controls'), `officer-history-${id}`);
+    assert.equal(await toggle.textContent(), '人物生平');
+    assert.equal(await aside.isHidden(), true);
+    assert.equal(await aside.getAttribute('aria-labelledby'), `officer-history-title-${id}`);
+    assert.equal(await page.locator(`#officer-history-title-${id}`).textContent(), '人物生平');
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(await toggle.textContent(), '收起生平');
+    assert.equal(await aside.isVisible(), true);
+    assert.equal((await aside.locator('p').textContent()).trim(), PROFILES[`officer_profile.${key}`]);
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle.textContent(), '人物生平');
+    assert.equal(await aside.isHidden(), true);
+  } finally {
+    await page.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.shade .ocard'));
   }
 });
 

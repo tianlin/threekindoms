@@ -40,6 +40,10 @@ body.phone .modal { min-width: min(360px, 92vw); max-width: 100%; max-height: ca
 body.phone .modal h3 { font-size: 21px; margin-bottom: 6px; }
 body.phone .modal .foot { margin-top: 8px; position: sticky; bottom: -10px; padding: 6px 0 2px; background: linear-gradient(#0000, var(--lacquer) 30%); }
 body.phone .modal .foot .btn, body.phone .modal .row .btn { min-height: var(--hit); padding-inline: 18px; }
+body.phone .modal[data-modal="officer-card"] { width: min(720px, 96vw); }
+body.phone .officer-history { padding: 8px 10px; }
+body.phone .officer-history h4 { font-size: 18px; }
+body.phone .officer-history p { font-size: 14px; line-height: 1.65; }
 body.phone .modal input[type=range] { width: min(240px, 40vw); height: 32px; }
 body.phone .otable-wrap { max-height: calc(var(--vh) - 150px); }
 body.phone .mappick { top: calc(var(--gt) + 36px); max-width: calc(100vw - var(--g) - var(--gr)); padding: 6px 10px 8px; }

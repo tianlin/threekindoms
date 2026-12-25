@@ -95,6 +95,91 @@ test('corrected officer names keep their IDs, old roster queries and format-1 pa
   } finally { setLocale('zh-Hans'); }
 });
 
+test('every officer has a zh-Hans and English biography', () => {
+  const profileKeys = D.officers.map(({ key }) => `officer_profile.${key}`).sort();
+  assert.deepEqual(Object.keys(ZH).filter((key) => key.startsWith('officer_profile.')).sort(), profileKeys);
+  assert.deepEqual(Object.keys(EN).filter((key) => key.startsWith('officer_profile.')).sort(), profileKeys);
+  const zhProfiles = profileKeys.map((key) => ZH[key]), enProfiles = profileKeys.map((key) => EN[key]);
+  assert.equal(new Set(zhProfiles).size, profileKeys.length, 'zh-Hans biographies must be character-specific');
+  assert.equal(new Set(enProfiles).size, profileKeys.length, 'English biographies must be character-specific');
+  for (const { key } of D.officers) {
+    const zh = ZH[`officer_profile.${key}`];
+    assert.ok(zh, `zh-Hans profile missing: ${key}`);
+    assert.doesNotMatch(zh, /\?/, `zh-Hans profile contains a replacement placeholder: ${key}`);
+    const en = EN[`officer_profile.${key}`];
+    assert.ok(en, `English profile missing: ${key}`);
+    assert.doesNotMatch(en, /\?/, `English profile contains a replacement placeholder: ${key}`);
+  }
+});
+
+test('every biography names its officer by the roster name', () => {
+  const bad = [];
+  for (const { key } of D.officers) {
+    const zh = ZH[`officer_profile.${key}`], en = EN[`officer_profile.${key}`];
+    if (!zh.includes(ZH[`officer.${key}`])) bad.push(`zh-Hans ${key}: wants ${ZH[`officer.${key}`]}`);
+    if (!en.includes(EN[`officer.${key}`])) bad.push(`en ${key}: wants ${EN[`officer.${key}`]}`);
+  }
+  assert.deepEqual(bad, [], 'a corrected name (蒋义渠, 任夔, 麋竺/麋芳, Dongtuna, Jinhuansanjie, Lü) must match the roster');
+});
+
+test('English biographies spell every name with a diacritic as the roster does (Lü, not Lu)', () => {
+  const bad = [];
+  for (const { key } of D.officers) {
+    const plain = EN[`officer.${key}`].replace(/ü/g, 'u');
+    if (plain === EN[`officer.${key}`]) continue;
+    for (const [k, v] of Object.entries(EN)) if (k.startsWith('officer_profile.') && v.includes(plain)) bad.push(`${k}: ${plain}`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('English biographies are not left as the generic placeholder', () => {
+  // These six are equally sparse in zh-Hans: the short "lesser-known figure" text is their biography.
+  const sparse = ['han_qi', 'han_ying', 'wang_jian', 'yin_kai', 'yin_shang', 'zhao_yue'];
+  const got = Object.entries(EN).filter(([k, v]) => k.startsWith('officer_profile.') && /lesser-known figure associated with the late Han/.test(v))
+    .map(([k]) => k.slice('officer_profile.'.length)).sort();
+  assert.deepEqual(got, sparse);
+});
+
+test('biographies agree with the record and with each other', () => {
+  const zh = (k) => ZH[`officer_profile.${k}`], en = (k) => EN[`officer_profile.${k}`];
+  assert.match(zh('guo_jia'), /北征乌桓/); assert.doesNotMatch(zh('guo_jia'), /辽东/);
+  assert.match(zh('yadan'), /西羌/); assert.doesNotMatch(zh('yadan'), /辽东/);
+  assert.match(zh('ma_yan'), /袁尚/); assert.doesNotMatch(zh('ma_yan'), /马超/);
+  assert.match(zh('zhang_nan'), /袁绍、曹操/);
+  for (const k of ['cheng_pu', 'mi_zhu', 'lv_fan']) assert.doesNotMatch(zh(k), /吴国建立后|蜀汉建立后/, k);
+  for (const k of ['cheng_pu', 'lv_fan']) assert.doesNotMatch(en(k), /proclaimed a kingdom/, k);
+  assert.match(zh('wang_shuang'), /诸葛亮军所斩/); assert.match(en('wang_shuang'), /Zhuge Liang's army/);
+  assert.match(zh('wu_lan'), /强端/); assert.match(en('wu_lan'), /Qiang Duan/);
+  assert.match(en('huang_quan'), /Wu forces cut off/);
+  assert.match(en('gao_ding'), /killed in the fighting/);
+});
+
+test('Traditional conversion preserves contextual meanings in officer biographies', () => {
+  const hant = makeConverter(TABLE);
+  assert.ok(hant(ZH['officer_profile.xin_ping']).includes('袁譚敗亡後辛評亦遭殺害'));
+  assert.equal(hant('后辛'), '后辛');
+  assert.ok(hant(ZH['officer_profile.yang_yi']).includes('軍務調度'));
+  assert.ok(hant(ZH['officer_profile.zhang_fei']).includes('黑面濃鬚'));
+  for (const key of ['wu_yi', 'zhuge_jin', 'ma_chao']) assert.ok(hant(ZH[`officer_profile.${key}`]).includes('並成為'), key);
+  assert.equal(hant('并成'), '併成');
+  // 征伐 is 征, not 徵; 支持 and 保存 keep their plain meaning, while the save UI keeps 儲存 and software 不支援
+  assert.ok(hant(ZH['officer_profile.liu_ye']).includes('征吳'));
+  assert.ok(hant(ZH['officer_profile.guo_jia']).includes('北征烏桓'));
+  for (const key of ['guo_tu', 'shen_pei', 'xin_ping', 'han_de', 'ma_wan']) {
+    const t = hant(ZH[`officer_profile.${key}`]);
+    assert.ok(t.includes('支持') && !t.includes('支援'), `${key}: ${t}`);
+  }
+  for (const key of ['kuai_liang', 'gao_xiang']) {
+    const t = hant(ZH[`officer_profile.${key}`]);
+    assert.ok(t.includes('保存') && !t.includes('儲存'), `${key}: ${t}`);
+  }
+  assert.ok(hant(ZH['officer_profile.song_xian']).includes('打開城門'));
+  assert.equal(hant('彻里吉'), '徹里吉');
+  for (const key of ['yueji', 'yadan']) assert.ok(hant(ZH[`officer_profile.${key}`]).includes('徹里吉'), key);
+  assert.equal(hant('保存当前进度'), '儲存當前進度');
+  assert.equal(hant('不支持 Zip64 压缩包'), '不支援 Zip64 壓縮包');
+});
+
 test('every symbol the data uses has a zh-Hans and an English name', () => {
   const want = new Set(), use = (ns, key) => { if (key != null) want.add(`${ns}.${key}`); };
   for (const o of D.officers) { use('officer', o.key); use('army', o.army); }

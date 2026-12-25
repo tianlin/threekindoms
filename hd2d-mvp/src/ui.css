@@ -29,7 +29,7 @@
 :root:lang(en) { --brush: "Noto Serif SC", "Songti SC", serif; }
 :lang(en) :is(.logo, .setup h2, .level .lv-name, .ruler b, .citypanel header h2, .mappick h4, .modal h3, .msg h4, .banner span, .result h2, .unitpanel h3,
   #cine .nm b, .help h4, .deploybtn b, .tq-vs-side b, .tq-formation h2, .tq-formation .tq-deploy, .tq-form b, .tq-name, .tq-round b, .tq-kind, .tq-dcard b,
-  .tq-result h2, .tq-res b, .ocard-name, .actpanel .ap-head > b, .end-result h2, .end-heading, .end-card h3, .end-credits h2, .end-fall h2, .topbar .date, .warbar .day) { letter-spacing: .02em; font-weight: 600; }
+  .tq-result h2, .tq-res b, .ocard-name, .officer-history h4, .actpanel .ap-head > b, .end-result h2, .end-heading, .end-card h3, .end-credits h2, .end-fall h2, .topbar .date, .warbar .day) { letter-spacing: .02em; font-weight: 600; }
 :lang(en) :is(#cine .vsmark, .tq-duel-vs) { letter-spacing: .04em; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -1090,7 +1090,15 @@ body.touch .tq.tight :is(.tq-cmd, .tq-tac, .tq-ctrl .tq-btn) { min-height: 40px;
 .ocard-gear small { color: var(--dim); font-weight: 400; font-size: 14px; }
 .ocard-gear span, .ocard-gear b { white-space: nowrap; }
 .ocard-pair .ocard-gear { grid-template-columns: 1fr; gap: 4px; } /* two sheets side by side: one item a row, never a label broken over two lines */
-.ocard .foot { margin-top: auto; }
+.modal[data-modal="officer-card"] { width: min(720px, 94vw); }
+.officer-history-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.ocard-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.ocard-meta .hint { margin: 0; }
+.history-toggle { flex: none; }
+.history-toggle[aria-expanded="true"] { border-color: var(--gold); color: var(--gold); }
+.officer-history { scroll-margin: 12px; padding: 12px 16px; border: 1px solid rgb(var(--rule-rgb) / 0.6); border-left: 3px solid var(--gold); background: #0005; }
+.officer-history h4 { margin: 0 0 8px; font: 20px var(--brush); color: var(--gold); letter-spacing: 2px; }
+.officer-history p { margin: 0; line-height: 1.8; }
 @media (max-width: 600px) { .ocard { grid-template-columns: 1fr; } .ocard > img { width: 140px; justify-self: center; } .ocard-ability { grid-template-columns: 1fr; justify-items: center; gap: 8px; } .ocard-radar { width: 160px; } .ocard-meters { width: 100%; } }
 
 /* ---------- War result ledger ---------- */

@@ -49,7 +49,7 @@ export const APP_AREAS = [
   { tests: ['quick-save', 'quick-save-core', 'quick-save-war'], re: /quickSave|quickRecord|quickLoad|saveBlocked|writeRecord|pickSlot|recordItem|recordLabel|useRecordAction|restartWithRecord|loadRecord|LOAD_KEY|pendingLoad|slotNo|recordLine|bookPips|markFreeSave/ },
   { tests: ['suspend', 'suspend-lock', 'quick-save-war'], re: /suspend|Suspend|resumeWar|leaveSuspend|withSuspendLock|peekSuspend|takeSuspend|dropSuspend|autoHeld|visibilitychange/ },
   { tests: ['hudlayout'], re: /placeStrategyHud|placeFly|hudWatch|visibleRect|keepClear|clearShift|toggleLogFold|strategyHudTop|\.topbar|\.dock|\.citypanel|\.endturn/ },
-  { tests: ['strategyhud'], re: /cityPanel|cityStats|cityKnown|toggleLogFold|addLog|toggleRoads|toggleTerritory|territoryOf|markTerritory|roster|standings|logfold|\bhud\(/ },
+  { tests: ['strategyhud'], re: /cityPanel|cityStats|cityKnown|toggleLogFold|addLog|toggleRoads|toggleTerritory|territoryOf|markTerritory|roster|officerCard|history-toggle|officerSheet|standings|logfold|\bhud\(/ },
   { tests: ['phonecitypanel'], re: /cityPanel|cityStats|officerSheet|roster|\.citypanel/ },
   { tests: ['phonetopbar', 'phonehelpbar'], re: /strategyHudTop|placeStrategyHud|\.topbar|\bhud\(|\bhelp\(/ },
   { tests: ['moods'], re: /showEvent|cineFlash|cutIn|duelStage|\bmood\b|MOODS|setFaces|\bface\(|portrait\(/ },

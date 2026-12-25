@@ -148,6 +148,9 @@
  "game.dfn": " Def {n}",
  "game.debut_year": "Debut {y}",
  "game.dot_sep": " · ",
+ "game.history_description": "Biography",
+ "game.history_description_close": "Hide biography",
+ "game.history_description_title": "Biography",
  "game.profiles": "Profiles",
  "game.back": "Back"
 }

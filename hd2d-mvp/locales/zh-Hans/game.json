@@ -146,6 +146,9 @@
  "game.dfn": " 防{n}",
  "game.debut_year": "{y}年登场",
  "game.dot_sep": "　·　",
+ "game.history_description": "人物生平",
+ "game.history_description_close": "收起生平",
+ "game.history_description_title": "人物生平",
  "game.profiles": "资料",
  "game.back": "返回"
 }

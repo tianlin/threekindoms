@@ -97,9 +97,10 @@ async function build({ names }) {
   }
   for (const r of rs) for (const c of r) chars.add(c);
   const phrases = {};
-  // Every phrase the runs land on is kept, also one that converts as its characters do: it holds its place against a shorter
-  // or overlapping phrase, so the game segments a run exactly as here.
-  for (const k of [...used].sort()) phrases[k] = all.get(k);
+  // Every phrase the runs land on is kept, as is every explicit override. This preserves identity phrases even when a longer
+  // contextual override wins in the shipped text.
+  const kept = new Set([...used, ...Object.keys(over.phrases ?? {}).filter((k) => !k.startsWith('_'))]);
+  for (const k of [...kept].sort()) phrases[k] = all.get(k);
   const charMap = {};
   for (const c of [...chars].sort()) { const v = charOf(c); if (v !== c) charMap[c] = v; }
   const table = { chars: charMap, phrases };
