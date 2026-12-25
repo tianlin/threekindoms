@@ -2502,7 +2502,7 @@ export default {
 "tactical.profile_tip":"Profiles: both officers' full stats and gear",
 "tactical.pursued_banner":"{who} is pursued: {dmg} damage",
 "tactical.ready":"Both armies are deployed",
-"tactical.ready_alt":"While paused, or with Alt held, each squad's troops show.",
+"tactical.ready_alt":"While paused, or with Alt held, each squad's troops show; the gold bar mark is the capture line.",
 "tactical.ready_castle":" ({who} holds the castle: Castle formation)",
 "tactical.ready_castle_phone":" ({who} holds the castle)",
 "tactical.ready_hint":"Give orders and use tactics first (a tactic does not start the fight), then engage when ready.",

@@ -222,7 +222,7 @@ const toggleHd2d = () => { post.setEnabled(!post.enabled); writeFlag(PREF.hd2d, 
 // mode starts undefined, not null: until the first setMode() (the boot splash, the title loading) it must not equal war, which is
 // null outside a war, or every `mode === war` check would pass and reach into a missing war map (思念漂泊凛冬@bilibili, D86: a
 // mouse leaving the canvas during the boot threw from war.hoverCell).
-let mode, g = null, sel = null, war = null;
+let mode, g = null, sel = null, war = null, sessionId = 0;
 let warNav = null; // the 3D war map's minimap, edge markers and edge scrolling (src/warnav.js); none on the flat map
 let warRoster = null; // the war map's friendly general roster on the left (src/warroster.js), both 3D and flat
 // The 战略地图's UI colours turn with the map's month (ui.css body[data-season]): a new season eases in with it, unless the
@@ -960,7 +960,7 @@ function padCycle(d) {
 }
 
 // The war camera frames units between the top bar and the bottom panels, measured as they change.
-let insetTick = 0;
+let insetSig = '';
 // The foe's compare card is a transient strip floating over the bottom band (pointer-events: none): counting it would slide the board each time the pointer crosses an enemy.
 function frameWar() {
   const bar = $('.warbar'), lows = $$('.unitpanel:not(.compare), .wardock').filter((e) => e.offsetParent);
@@ -1014,14 +1014,19 @@ const coveredFrameDue = () => {
   if (key === warmedUnder) return false;
   warmedUnder = key; return true;
 };
+const unitActsEls = document.getElementsByClassName('unitacts');
 renderer.setAnimationLoop((t) => {
   if (!mode || !due(t, document.hidden ? 30 : undefined)) return;
   const dt = Math.min(0.05, clock.getDelta());
   if (held.size) { const v = dt * 14, k = (c) => (held.has(c) ? 1 : 0); mode.pan?.((k('d') - k('a')) * v, (k('s') - k('w')) * v); }
   mode.update(dt); setProfile();
-  if (mode === war) { warNav?.update(dt, { blocked: blocking() || dialogOpen() }); warRoster?.update(); }
-  if (mode === war && ++insetTick % 15 === 0) frameWar();
-  if (mode === war && !war.flat) for (const el of $$('.unitacts')) el.place?.(false); // the 3D camera moves: the commands follow their general
+  if (mode === war) {
+    warNav?.update(dt, { blocked: blocking() || dialogOpen() });
+    warRoster?.update();
+    const wSig = `${innerWidth}x${innerHeight}:${document.body.classList.contains('cine') ? 1 : 0}:${war.flat ? 1 : 0}:${war.st.deploying ? 1 : 0}:${war.st.sel ? 1 : 0}:${document.querySelector('.unitpanel:not(.compare)') ? 1 : 0}:${document.querySelector('.wardock') ? 1 : 0}:${document.querySelector('.warbar') ? 1 : 0}`;
+    if (wSig !== insetSig) { insetSig = wSig; frameWar(); }
+  }
+  if (mode === war && !war.flat) for (let i = 0; i < unitActsEls.length; i++) unitActsEls[i].place?.(false); // the 3D camera moves: the commands follow their general
   if (mode === strategy && document.body.dataset.screen === 'title') strategy.orbit(-dt * 18, 0);
   if (scenic && !scenicStillFits()) setScenic(false);
   if (mode.flat || document.hidden) return; // the flat war map draws itself on its own canvas (src/warmap2d.js): no 3D frame at all
@@ -1776,6 +1781,7 @@ function packNotice(wrap) {
 
 let titleSeen = (() => { try { const v = sessionStorage.getItem('hd2d-title-seen') === '1'; sessionStorage.removeItem('hd2d-title-seen'); return v; } catch { return false; } })(); // back from 记录编辑
 async function title() {
+  sessionId++;
   document.body.dataset.screen = 'title'; g = null; sel = null; desk?.setUnsaved(false);
   const demo = G.newGame(4, 1, 7); strategy.refresh(demo); strategy.select(null);
   setMode(strategy); audio.playBgm('bgm-title');
@@ -1827,11 +1833,16 @@ async function setup() {
   // The original rings 98×3 the frame the 秘技 goes in (bank9 $DB30; original-audio-trace/cheat.json), not a victory phrase.
   // 群雄 is the standard game, so its card has no line under the name; 初阵 and 霸王 say how they differ from it.
   const setCheat = (on) => { cheat = on; if (on) { level = 0; audio.sfx('sfx-chime'); } keep(levels, drawLevels); };
-  const drawLevels = () => levels.replaceChildren(...['LEVEL 1', 'LEVEL 2', 'LEVEL 3'].map((lv, i) => h('div', { class: `panel level ${level === i ? 'on' : ''}`, 'aria-pressed': level === i ? 'true' : 'false', ...pressable(() => { level = i; keep(levels, drawLevels); }) },
+  // On the phone the 秘技 stands in the row of switches below, not in the card: across a card 67 px high it took the taps meant for LEVEL 1
+  // (tests/setupcheat.test.mjs). In the card its keys must not press the card as well.
+  const cheatBtn = h('button', { class: `cheat${PHONE ? ' opt' : ''}`, title: t('setup.cheat_tip'), onclick: (e) => { e.stopPropagation(); setCheat(!(cheat && level === 0)); }, ...(PHONE ? {} : { onkeydown: (e) => e.stopPropagation() }) },
+    h('i', {}), t('setup.cheat'));
+  const drawLevels = () => {
+    levels.replaceChildren(...['LEVEL 1', 'LEVEL 2', 'LEVEL 3'].map((lv, i) => h('div', { class: `panel level ${level === i ? 'on' : ''}`, 'aria-pressed': level === i ? 'true' : 'false', ...pressable(() => { level = i; keep(levels, drawLevels); }) },
     h('b', {}, lv), h('span', { class: 'lv-name' }, t(`setup.level_${i + 1}`)), i === 1 ? null : h('small', {}, t(i ? 'setup.level_3_note' : 'setup.level_1_note')),
-    i === 0 ? h('button', { class: `cheat ${cheat && level === 0 ? 'on' : ''}`, 'aria-pressed': cheat && level === 0 ? 'true' : 'false', title: t('setup.cheat_tip'),
-      onclick: (e) => { e.stopPropagation(); setCheat(!(cheat && level === 0)); }, onkeydown: (e) => e.stopPropagation() },
-      h('i', {}), t('setup.cheat')) : null)));
+    i === 0 && !PHONE ? cheatBtn : null)));
+    cheatBtn.classList.toggle('on', cheat && level === 0); cheatBtn.setAttribute('aria-pressed', String(cheat && level === 0));
+  };
   drawLevels();
   const agelessBtn = h('button', { class: 'cheat opt', 'aria-pressed': 'false',
     title: t('setup.ageless_tip'),
@@ -1862,7 +1873,7 @@ async function setup() {
   // It drops down from under the row of switches (over the heading and the top of the rulers), so the switches stay in sight.
   const optNote = PHONE ? h('div', { class: 'setup-note', 'aria-live': 'polite' }) : null;
   let optNoteT = 0;
-  if (PHONE) for (const b of [agelessBtn, noDeathBtn, sanguBtn, warlikeBtn, noStudyBtn, freeSaveBtn]) b.addEventListener('click', () => {
+  if (PHONE) for (const b of [cheatBtn, agelessBtn, noDeathBtn, sanguBtn, warlikeBtn, noStudyBtn, freeSaveBtn]) b.addEventListener('click', () => {
     optNote.replaceChildren(h('p', { onclick: () => optNote.replaceChildren() }, h('b', {}, t(b.classList.contains('on') ? 'setup.opt_on' : 'setup.opt_off')), b.title));
     clearTimeout(optNoteT); optNoteT = setTimeout(() => optNote.replaceChildren(), 6000);
   });
@@ -1891,7 +1902,7 @@ async function setup() {
         h('small', {}, `${tn('setup.n_cities', cs.length)} · ${tn('setup.n_officers', offs)}`), h('small', { class: 'towns' }, cs.map((c) => cityName(c.id)).join(' · '))));
   }));
   drawRulers();
-  root().append(sysButtons(), files.titleArt ? h('div', { class: 'title-art', style: { backgroundImage: `url(${files.titleArt})`, position: 'fixed', filter: 'blur(3px) brightness(.55)' } }) : null, h('div', { class: 'setup' }, h('h2', {}, t('setup.pick_level')), levels, h('div', { class: 'setup-opts' }, agelessBtn, noDeathBtn, sanguBtn, warlikeBtn, noStudyBtn, freeSaveBtn), optNote, h('h2', {}, t('setup.pick_ruler')), rulers,
+  root().append(sysButtons(), files.titleArt ? h('div', { class: 'title-art', style: { backgroundImage: `url(${files.titleArt})`, position: 'fixed', filter: 'blur(3px) brightness(.55)' } }) : null, h('div', { class: 'setup' }, h('h2', {}, t('setup.pick_level')), levels, h('div', { class: 'setup-opts' }, PHONE ? cheatBtn : null, agelessBtn, noDeathBtn, sanguBtn, warlikeBtn, noStudyBtn, freeSaveBtn), optNote, h('h2', {}, t('setup.pick_ruler')), rulers,
     h('div', { class: 'setup-foot' }, h('button', { class: 'btn', 'data-role': 'back', onclick: title }, t('setup.back')), start)));
 }
 
@@ -1902,6 +1913,7 @@ async function begin(state, loaded, resume = null, { keepSuspend = false, notice
   G.dropAuto(); delete state.auto; // 自动续玩 is taken by whatever starts: it never becomes a second record
   quickCostExplained = false;
   try {
+    sessionId++;
     g = loaded && !resume && !new URLSearchParams(location.search).has('fixedseed') ? G.reseed(state) : state;  // ?fixedseed: replay a record exactly
     desk?.setUnsaved(true); // closing the window now asks first
     await fade(true);
@@ -1963,7 +1975,7 @@ const bookPips = () => {
 };
 
 function hud() {
-  if (!g || document.body.dataset.screen !== 'strategy') return;
+  if (!g || inWar() || warCtx || document.body.dataset.screen !== 'strategy') return;
   // Once the player's faction has fallen (its ruler cleared) there is no realm to show; ending() takes over.
   if (g.factions[g.player].ruler == null) { clear(); root().append(sysButtons()); return; }
   const pf = g.player, mine = G.citiesOf(g, pf);
@@ -2011,6 +2023,14 @@ function hud() {
 const visibleRect = (el) => (el && el.getClientRects().length ? el.getBoundingClientRect() : null);
 const hudWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => placeStrategyHud()) : null;
 let hudWatched = [];
+// The city's numbers stand in three columns while every label and figure fits in one line, else in two, else in one. Measured from the
+// three each time, since the text's size is the player's (the system font size of an Android phone, D222) and not the page's.
+function fitStats(el) {
+  if (!el || !el.getClientRects().length) return;
+  const over = () => { const r = el.offsetLeft + el.offsetWidth - parseFloat(getComputedStyle(el).paddingRight) + 1; return [...el.children].some((c) => { const b = c.lastElementChild; return b.offsetLeft + b.offsetWidth > r; }); };
+  el.classList.remove('c1', 'c2');
+  for (const c of ['c2', 'c1']) { if (!over()) return; el.classList.remove('c2'); el.classList.add(c); }
+}
 function placeStrategyHud() {
   if (document.body.dataset.screen !== 'strategy') return;
   const GAP = 10, EDGE = 12, W = innerWidth;
@@ -2022,6 +2042,7 @@ function placeStrategyHud() {
   const top = visibleRect(bar);
   if (top) document.body.style.setProperty('--hud-top', `${Math.round(top.bottom + 12)}px`); else document.body.style.removeProperty('--hud-top');
   if (panel) panel.style.maxHeight = '';
+  fitStats(panel && $('.stats', panel));
   if (PHONE) { if (dock) dock.style.left = ''; return; } // src/phone.css places the dock and its list
   const d = visibleRect(dock);
   if (!d) return;
@@ -3557,7 +3578,8 @@ function warUi(field) {
         h('span', { class: 'side me' }, t('warui.side_me', { name: s.me.name, role: s.me.role }), h('b', {}, s.me.pool), t('warui.bar_stock', { troops: s.me.troops, rice: s.me.rice, gold: s.me.gold })),
         h('span', { class: 'side foe' }, t('warui.side_foe', { name: s.foe.name }), h('b', {}, s.foe.pool), t('warui.bar_stock_foe', { troops: s.foe.troops, rice: s.foe.rice })),
         warFlat ? h('button', { class: 'btn viewmode', title: t('warui.flat_btn_tip'), onclick: flatInfo }, t('warui.flat_title')) : null));
-      if (!$('.logbox')) root().append(h('div', { class: 'panel logbox' }), sysButtons());
+      if (!$('.logbox')) root().append(h('div', { class: 'panel logbox', 'data-log': 'war' }), sysButtons());
+      else $('.logbox').dataset.log = 'war';
       $('.wardock')?.remove();
       const act = s.myTurn && !s.deploying;
       root().append(h('div', { class: 'panel wardock' },
@@ -4179,6 +4201,7 @@ const io = {
     if (document.body.dataset.screen === 'strategy') { strategy.refresh(g); hud(); }
   },
   async aiTurn(f) {
+    if (inWar() || warCtx || document.body.dataset.screen === 'war') return;
     // The original shows the whole map and 「××军　战略中」 for 90 frames; the faction's own domestic orders
     // and moves are not shown. Its events (an AI war, a disaster) play in their own frames on top of those
     // 90, so the plaque holds 1.5 s of its own: the time spent showing events does not count against it.
@@ -4187,6 +4210,7 @@ const io = {
     document.body.append(plaque); requestAnimationFrame(() => plaque.classList.add('in'));
     const t0 = performance.now(); aiShown = 0;
     await aiTurn(g, f, io);
+    if (inWar() || warCtx || document.body.dataset.screen === 'war') { plaque.remove(); return; }
     strategy.refresh(g); hud();
     const left = aiShown === Infinity ? 0 : ORIGINAL.aiTurn - (performance.now() - t0 - aiShown) * paceSpeed();
     if (left > 0 && !g.over) await hold(left, { el: plaque });
@@ -4216,7 +4240,13 @@ const io = {
     while (id == null) id = (await pickOfficers(g, t('io.pick_heir'), cands, { forced: true }))?.[0];
     return id;
   },
-  playerTurn() {
+  async playerTurn() {
+    const sid = sessionId;
+    while (inWar() || warCtx || document.body.dataset.screen === 'war') {
+      if (sid !== sessionId || !g || g.over) return;
+      await sleep(100);
+    }
+    if (sid !== sessionId || !g || g.over) return;
     return new Promise(async (res) => {
       // The view as the player left it goes with the turn: the AI turns' events take it to their cities and zoom out.
       endPlayer = () => { playerPose = strategy.pose(); res(); };
@@ -4224,6 +4254,7 @@ const io = {
       // Back over the city the player was working in (else the ruler's) at their own zoom and turn of the map, under the
       // turn banner: the AI turn had left the view on its last event (晚风和远方丶@bilibili, 2026-11-08). C still resets it all.
       sel = sel != null && mineCity(sel) ? sel : g.factions[g.player].city; strategy.select(sel); strategy.returnTo(sel, playerPose);
+      if (inWar() || warCtx || document.body.dataset.screen === 'war') { res(); return; }
       document.body.dataset.screen = 'strategy'; hud();
       // No sound of its own: the original changes months with no sound call (D43; the war-start phrase used to play here).
       await banner(t('io.turn_banner', { y: g.year, m: g.month + 1, month: MONTH_NAMES[g.month], ruler: name(g.factions[g.player].ruler) }), colorOf(g.player));

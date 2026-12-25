@@ -21,7 +21,11 @@ function skyNormal(shader) {
   shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
     '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
 }
-export function skyLit(material) { material.onBeforeCompile = skyNormal; return material; }
+export function skyLit(material) {
+  material.customProgramCacheKey = () => 'skyLit-v1';
+  material.onBeforeCompile = skyNormal;
+  return material;
+}
 
 // Darken a cell's top face along each edge that meets a taller neighbour (voxel-style AO).
 export function edgeOcclusion(parent, cells, topOf, wx, wz) {
@@ -120,15 +124,23 @@ export function petals(scene, count, box, seed = 4) {
   const r = rng(seed), pos = new Float32Array(count * 3), vel = [];
   for (let i = 0; i < count; i++) { pos.set([(r() - 0.5) * box[0], r() * box[1], (r() - 0.5) * box[2]], i * 3); vel.push([0.3 + r() * 0.4, -0.15 - r() * 0.2, 0.1 + r() * 0.2, r() * 6]); }
   const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const tex = canvasTex(4, 4, (g) => { g.fillStyle = '#ffd8e0'; g.fillRect(1, 0, 2, 4); g.fillRect(0, 1, 4, 2); g.fillStyle = '#ff9fb4'; g.fillRect(1, 1, 2, 2); });
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex, size: 0.09, transparent: true, alphaTest: 0.5, depthWrite: false }));
+  const tex = canvasTex(8, 8, (g) => {
+    const gr = g.createRadialGradient(4, 4, 0.5, 4, 4, 3.8);
+    gr.addColorStop(0, 'rgba(255,222,232,0.95)');
+    gr.addColorStop(0.55, 'rgba(255,176,198,0.65)');
+    gr.addColorStop(1, 'rgba(255,176,198,0)');
+    g.fillStyle = gr; g.beginPath(); g.ellipse(4, 4, 3.6, 2.4, 0.35, 0, Math.PI * 2); g.fill();
+  });
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex, size: 0.11, transparent: true, opacity: 0.82, depthWrite: false }));
   scene.add(pts);
   return {
     update(dt, t) {
       for (let i = 0; i < count; i++) {
         const [vx, vy, vz, ph] = vel[i];
         let x = pos[i * 3] + (vx + Math.sin(t * 2 + ph) * 0.3) * dt, y = pos[i * 3 + 1] + vy * dt, z = pos[i * 3 + 2] + (vz + Math.cos(t * 1.7 + ph) * 0.2) * dt;
-        if (y < 0 || x > box[0] / 2) { x = -box[0] / 2; y = box[1] * (0.5 + r() * 0.5); }
+        if (y < 0) { x = (r() - 0.5) * box[0]; y = box[1] * (0.7 + r() * 0.3); z = (r() - 0.5) * box[2]; }
+        else if (x > box[0] / 2) { x = -box[0] / 2; }
         pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
       }
       geo.attributes.position.needsUpdate = true;
@@ -137,10 +149,28 @@ export function petals(scene, count, box, seed = 4) {
 }
 
 // --- One-shot impact effects (used by the battle cut-in) ---
-const slashTex = canvasTex(64, 64, (g) => {
-  for (let i = 0; i < 18; i++) {
-    g.strokeStyle = `rgba(255,${230 - i * 4},${180 - i * 6},${1 - i / 18})`; g.lineWidth = 2;
-    g.beginPath(); g.arc(32, 40, 26 - i * 0.6, Math.PI * 1.08 + i * 0.01, Math.PI * 1.92 - i * 0.02); g.stroke();
+// Tapered twin-layer slash arc: soft warm outer glow + crisp white inner core fading sharply to zero at both tips.
+const slashTex = canvasTex(96, 64, (g) => {
+  const pts = 28;
+  const arcPt = (u, r) => {
+    const a = Math.PI * (1.12 + u * 0.76);
+    return [48 + Math.cos(a) * r * 1.15, 44 + Math.sin(a) * r];
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    const isCore = pass === 1;
+    for (let i = 0; i < pts; i++) {
+      const u0 = i / pts, u1 = (i + 1) / pts, um = (u0 + u1) * 0.5;
+      const taper = Math.sin(um * Math.PI);
+      const w = (isCore ? 3.2 : 9.5) * taper * taper;
+      if (w < 0.3) continue;
+      const [x0, y0] = arcPt(u0, 26), [x1, y1] = arcPt(u1, 26);
+      g.strokeStyle = isCore
+        ? `rgba(255,252,240,${(0.95 * taper).toFixed(3)})`
+        : `rgba(255,190,95,${(0.45 * taper).toFixed(3)})`;
+      g.lineWidth = w;
+      g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    }
   }
 });
 slashTex.magFilter = slashTex.minFilter = THREE.LinearFilter;
@@ -159,18 +189,25 @@ export function slash(scene, at, flip, scale = 2.2, anim = animate, tilt = 0.5 +
 }
 
 const sparkTex = canvasTex(8, 8, (g) => { g.fillStyle = '#fff4c0'; g.fillRect(3, 0, 2, 8); g.fillRect(0, 3, 8, 2); g.fillStyle = '#ffffff'; g.fillRect(3, 3, 2, 2); });
-export function sparkBurst(scene, at, n = 40, color = '#ffd070', anim = animate, size = 0.18, map = sparkTex) {
+// Irregular dark earth clod for opaque blast debris (E-26: NormalBlending instead of glowing AdditiveBlending).
+export const clodTex = canvasTex(8, 8, (g) => {
+  g.fillStyle = '#3b2414'; g.fillRect(2, 1, 4, 5); g.fillRect(1, 2, 6, 4);
+  g.fillStyle = '#6b472b'; g.fillRect(2, 1, 3, 2); g.fillRect(1, 2, 2, 2);
+  g.fillStyle = '#24140a'; g.fillRect(3, 5, 3, 2);
+});
+export function sparkBurst(scene, at, n = 40, color = '#ffd070', anim = animate, size = 0.18, map = sparkTex, opts = {}) {
+  const { blending = THREE.AdditiveBlending, depthTest = map !== glowTex } = opts;
   echo(scene, 'spark', at, { n, color, glow: map === glowTex });
   const pos = new Float32Array(n * 3), v = [];
   for (let i = 0; i < n; i++) { pos.set([at.x, at.y, at.z], i * 3); const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 5; v.push([Math.cos(a) * s, Math.sin(a) * s * 0.8 + 1.5, (Math.random() - 0.5) * 2]); }
   const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const p = new THREE.Points(geo, new THREE.PointsMaterial({ map, size, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: map !== glowTex, fog: false }));
+  const p = new THREE.Points(geo, new THREE.PointsMaterial({ map, size, color, transparent: true, blending, depthWrite: false, depthTest, fog: false }));
   scene.add(p);
   let last = 0;
   return anim(500, (k) => {
     const dt = (k - last) * 0.5; last = k;
     for (let i = 0; i < n; i++) { v[i][1] -= 9.8 * dt; pos[i * 3] += v[i][0] * dt; pos[i * 3 + 1] += v[i][1] * dt; pos[i * 3 + 2] += v[i][2] * dt; }
-    geo.attributes.position.needsUpdate = true; p.material.opacity = 1 - k;
+    geo.attributes.position.needsUpdate = true; p.material.opacity = 1 - k * k; p.material.size = size * (1 - k * 0.55);
   }, () => drop(scene, p));
 }
 
@@ -186,14 +223,23 @@ export function thrust(scene, at, flip, len = 1.6, anim = animate) {
   return anim(200, (k) => { m.material.opacity = 1 - k; }, () => drop(scene, m));
 }
 
-const dustTex = canvasTex(16, 16, (g) => {
-  for (let i = 0; i < 6; i++) { g.fillStyle = `rgba(220,200,160,${0.25 + i * 0.1})`; g.beginPath(); g.arc(8, 8, 7 - i, 0, Math.PI * 2); g.fill(); }
+const dustTex = canvasTex(32, 32, (g) => {
+  const rr = rng(19);
+  for (let i = 0; i < 9; i++) {
+    const x = 10 + rr() * 12, y = 10 + rr() * 12, rad = 5 + rr() * 6;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, 'rgba(218,198,162,0.34)');
+    gr.addColorStop(0.6, 'rgba(196,174,138,0.16)');
+    gr.addColorStop(1, 'rgba(180,158,124,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+  }
 });
+dustTex.magFilter = dustTex.minFilter = THREE.LinearFilter;
 export function dustPuff(scene, at, size = 0.7, anim = animate) {
   echo(scene, 'dust', at, { size });
-  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, transparent: true, depthWrite: false, opacity: 0.8 }));
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, transparent: true, depthWrite: false, opacity: 0.78 }));
   m.position.copy(at); m.scale.setScalar(size); scene.add(m);
-  return anim(600, (k) => { m.scale.setScalar(size * (1 + k * 1.6)); m.position.y = at.y + k * 0.4; m.material.opacity = 0.8 * (1 - k); }, () => drop(scene, m));
+  return anim(600, (k) => { m.scale.setScalar(size * (0.95 + k * 1.55)); m.position.y = at.y + k * 0.36; m.material.opacity = 0.78 * (1 - k * k); }, () => drop(scene, m));
 }
 
 // Points that rise and fade (embers over a fire, gold motes, spray), from a small disc around `at`.
@@ -315,7 +361,9 @@ export function levelUp(scene, at, anim = animate) {
 // The board effect of each war-map 计略 (src/warview.js STRAT_FX names them by 计略 id), where the target
 // stands: the same small vocabulary of sparks, embers, streaks, rings, dust and slashes, mixed so that each
 // reads as its own (fire is not a flood, a trap is not an ambush).
-const later = (ms, f) => setTimeout(f, ms);
+let fxGen = 0;
+export function cancelStrategyFx() { fxGen++; }
+const later = (ms, f) => { const my = fxGen; return setTimeout(() => { if (my === fxGen) f(); }, ms); };
 const burst = (s, at, n, c) => sparkBurst(s, at, n, c, animate, 0.5, glowTex);
 export const STRATEGY_FX = {
   fire: (s, at) => { flames(s, at, '#ffffff', { n: 7, spread: 0.55, h: 1.5, ms: 1100 }); later(100, () => flare(s, at, '#ff9a40', { size: 2.6, ms: 500 })); embers(s, at, 30, '#ff8a30'); later(380, () => embers(s, at, 24, '#ffc060', { rise: 2.8 })); },
@@ -351,7 +399,7 @@ export function release(gone, live, keep = []) {
   const collect = (roots, out) => {
     for (const root of roots) root?.traverse((o) => {
       if (o.geometry && !o.isSprite) out.add(o.geometry);
-      for (const m of [o.material].flat()) {
+      for (const m of [o.material, o.customDepthMaterial, o.customDistanceMaterial].flat()) {
         if (!m) continue;
         out.add(m);
         for (const v of Object.values(m)) if (v?.isTexture) out.add(v);

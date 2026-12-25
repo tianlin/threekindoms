@@ -1,7 +1,7 @@
 {
  "forest": {
   "size": [
-   638,
+   840,
    360
   ],
   "unit": 75,
@@ -17,7 +17,7 @@
  },
  "mount": {
   "size": [
-   783,
+   950,
    480
   ],
   "unit": 75,
@@ -33,26 +33,26 @@
  },
  "plain": {
   "size": [
-   641,
+   844,
    270
   ],
   "unit": 75,
-  "seam": "mirror"
+  "seam": "tile"
  },
  "plain-snow": {
   "size": [
-   637,
+   819,
    270
   ],
   "unit": 75,
-  "seam": "mirror"
+  "seam": "tile"
  },
  "river": {
   "size": [
-   651,
+   577,
    240
   ],
-  "unit": 75,
+  "unit": 62,
   "seam": "tile"
  },
  "river-snow": {

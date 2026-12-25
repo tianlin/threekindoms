@@ -138,17 +138,18 @@ export const PROFILES = {
               ao: 0.8, exposure: 1.0, contrast: 1.1, shadowTint: [0.0, 0.012, 0.03] },
   // The 战略地图 shares the war map's occlusion and cool shadows but is graded high-key: 0.1.1 playtesters
   // missed the FC map's bright green land and white castles, so it is lighter, cleaner and less vignetted.
-  strategy: { bloom: [0.24, 0.45, 0.9], dof: 1.8, band: 0.07, far: 1, warmth: 0.012, sat: 1.06, aberration: 0, grain: 0.005, vignette: 0.5,
-              ao: 0.75, exposure: 1.1, contrast: 1.05, shadowTint: [0.0, 0.01, 0.03] },
+  strategy: { bloom: [0.22, 0.45, 0.94], dof: 1.8, band: 0.07, far: 1, warmth: 0.012, sat: 1.05, aberration: 0, grain: 0.004, vignette: 0.46,
+              ao: 0.75, exposure: 1.04, contrast: 1.05, shadowTint: [0.0, 0.01, 0.032] },
   // Lit by the month like the 战略地图 (seasonenv.js), so graded a step brighter and cleaner than the old dusk.
   // A calm board (A2): a lighter AO, whose sampling speckles open ground; softer contrast. War-3d Task 9: a touch of warmth, bloom
   // and grain, a deeper vignette; the tilt-shift per zoom step comes from the view (warview.js dof).
-  war:      { bloom: [0.32, 0.5, 0.86], dof: 1.5, band: 0.09, far: 1.3, warmth: 0.03, sat: 1.0, aberration: 0, grain: 0.004, vignette: 0.8,
+  war:      { bloom: [0.30, 0.48, 0.88], dof: 1.4, band: 0.09, far: 1.25, warmth: 0.025, sat: 1.01, aberration: 0, grain: 0.004, vignette: 0.74,
               ao: 0.7, exposure: 1.0, contrast: 1.06, shadowTint: [0.0, 0.012, 0.03] },
   // The painted field (A2, as the war map): no grain, softer occlusion, the country sinking into a vignette.
-  skirmish: { bloom: [0.26, 0.45, 0.9], dof: 2.0, band: 0.08, warmth: 0.02, sat: 0.96, aberration: 0, grain: 0, vignette: 0.9,
-              ao: 0.7, exposure: 0.98, contrast: 1.08, shadowTint: [0.0, 0.012, 0.03] },
-  duel:     { bloom: [0.26, 0.45, 0.92], dof: 1.5, band: 0.1, warmth: 0.02, sat: 1.0, aberration: 0, grain: 0.006, vignette: 0.65 },
+  skirmish: { bloom: [0.26, 0.45, 0.9], dof: 1.9, band: 0.08, warmth: 0.02, sat: 0.98, aberration: 0, grain: 0, vignette: 0.86,
+              ao: 0.7, exposure: 0.99, contrast: 1.08, shadowTint: [0.0, 0.012, 0.03] },
+  duel:     { bloom: [0.32, 0.45, 0.86], dof: 1.4, band: 0.1, warmth: 0.025, sat: 1.04, aberration: 0, grain: 0.004, vignette: 0.72,
+              ao: 0.65, exposure: 1.0, contrast: 1.08, shadowTint: [0.0, 0.012, 0.032] },
 };
 
 // The shader's relative sharp band and ramp for a lens at a focus distance: bandWorld / rampWorld are depth in world units either side of

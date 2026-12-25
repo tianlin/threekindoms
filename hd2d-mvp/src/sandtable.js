@@ -230,6 +230,8 @@ export function buildSandtable(scene, S, opts = {}) {
         float cover = s_snow(vec3(vWPos.x, vH0, vWPos.z), s_noise(vWPos.xz * 1.2)) * smoothstep(.3, .65, wn.y);
         cover *= mix(smoothstep(.3, .7, drift + .1), 1., smoothstep(.6, 1.3, vH0));
         c = mix(c, mix(vec3(.5, .56, .66), vec3(.86, .87, .9), smoothstep(.3, .7, p)), smoothstep(.3, .6, cover * (.7 + p * .6)));
+        // Softly cool and mute exposed dirt roads cutting through winter snow so they blend naturally.
+        c = mix(c, c * vec3(.84, .87, .92), smoothstep(.2, .6, cover) * (1. - roadFill) * .45);
         c = max(mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1.45), 0.); // the review renders' fuller colour
         c *= 1. - uWet * .16;
         // The 2D map's pictures only: winter's tint turns some ground and road texels magenta (red and blue both over green); bring those back to earth.
@@ -298,7 +300,7 @@ export function buildSandtable(scene, S, opts = {}) {
     const gap = kind === 'gap'; if (gap) kind = 'sea';
     const joint = !!shelf && kind === 'sea';
     const fetch = (b) => (gap ? `mix(texture2D(uSeaMap, vRU${b}), texture2D(uSeaMap2, vRU2${b}), vGW)` : `texture2D(uSeaMap, vRU${b})`);
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.22, metalness: 0, transparent: true, depthWrite: false });
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.02, transparent: true, depthWrite: false });
     const uTimeW = { value: 0 }; flowing.push(uTimeW);
     m.customProgramCacheKey = () => `sandWater${kind}${gap ? 'gap' : ''}${joint ? 'joint' : ''}`;
     if (kind === 'sea') m.userData.shelf = joint ? 'joint' : 'own';
@@ -307,10 +309,10 @@ export function buildSandtable(scene, S, opts = {}) {
       sh.uniforms.uTimeW = uTimeW; sh.uniforms.uSeaMap = { value: S.sea }; sh.uniforms.uDetailFade = uDetailFade;
       if (gap) sh.uniforms.uSeaMap2 = { value: other };
       if (joint) { sh.uniforms.uShelfMap = { value: shelf.map }; sh.uniforms.uShelfBox = { value: new THREE.Vector4(...shelf.box) }; }
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 ruv; varying vec3 vWW; varying vec2 vRU;' + (gap ? ' attribute vec2 ruv2; attribute float gw; varying vec2 vRU2; varying float vGW;' : ''))
-        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.)).xyz; vRU = ruv;' + (gap ? ' vRU2 = ruv2; vGW = gw;' : ''));
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 ruv; attribute float aShore; varying vec3 vWW; varying vec2 vRU; varying float vShore;' + (gap ? ' attribute vec2 ruv2; attribute float gw; varying vec2 vRU2; varying float vGW;' : ''))
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.)).xyz; vRU = ruv; vShore = aShore;' + (gap ? ' vRU2 = ruv2; vGW = gw;' : ''));
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        uniform float uTimeW, uDetailFade; uniform sampler2D uSeaMap; varying vec3 vWW; varying vec2 vRU;${gap ? ' uniform sampler2D uSeaMap2; varying vec2 vRU2; varying float vGW;' : ''}${joint ? ' uniform sampler2D uShelfMap; uniform vec4 uShelfBox;' : ''}
+        uniform float uTimeW, uDetailFade; uniform sampler2D uSeaMap; varying vec3 vWW; varying vec2 vRU; varying float vShore;${gap ? ' uniform sampler2D uSeaMap2; varying vec2 vRU2; varying float vGW;' : ''}${joint ? ' uniform sampler2D uShelfMap; uniform vec4 uShelfBox;' : ''}
         float w_h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float w_n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(w_h(i), w_h(i + vec2(1, 0)), f.x), mix(w_h(i + vec2(0, 1)), w_h(i + vec2(1, 1)), f.x), f.y); }`)
         .replace('#include <map_fragment>', `
@@ -321,10 +323,16 @@ export function buildSandtable(scene, S, opts = {}) {
           float across = 1. - abs(vRU.y * 2. - 1.);
           vec3 c = mix(vec3(.12, .4, .5), vec3(.015, .09, .27), smoothstep(0., .64, across));
           float st = smoothstep(.62, .78, w_n(vec2(vRU.x * 1.5 - uTimeW * .4, vRU.y * 14.)) * .7 + w_n(vec2(vRU.x * 4. - uTimeW * .6, vRU.y * 30.)) * .3);
-          c = mix(c, vec3(.7, .8, .85), st * .55 * across);
+          c = mix(c, vec3(.62, .74, .82), st * .28 * across);
           diffuseColor.a = smoothstep(0., .18, across) * .95;` : `
           vec3 c = mix(vec3(${kind === 'sea' ? '.012, .07, .2' : '.015, .08, .24'}), vec3(${kind === 'sea' ? '.03, .16, .36' : '.05, .22, .46'}), n);
-          ${kind === 'sea' ? `vec3 sm = ${fetch('')}.rgb;
+          ${kind === 'lake' ? `float ln = w_n(p * 4.5 + vec2(uTimeW * .04, -uTimeW * .03));
+          float lEdge = w_n(p * 11. + vec2(-uTimeW * .02, uTimeW * .025));
+          c = mix(vec3(${SEA_MID.join(', ')}), vec3(${SEA_SHALLOW.join(', ')}), smoothstep(.28, .85, ln) * .58);
+          c = mix(c, vec3(.14, .34, .42), smoothstep(.58, .92, lEdge) * .22);
+          float shF = smoothstep(0., .72, vShore + (lEdge - .5) * .12);
+          c = mix(vec3(.14, .34, .38), c, shF);
+          diffuseColor.a = smoothstep(0., .64, vShore + (lEdge - .5) * .10) * mix(.80, .94, smoothstep(.2, .7, ln));` : ''}${kind === 'sea' ? `vec3 sm = ${fetch('')}.rgb;
           // Depth: the shore map's coarse mip levels spread its narrow shallows band into a wide run from the coast
           // to open water (one biased fetch, no second texture), so the sea reads calm navy offshore and teal inshore.${joint ? `
           // With regions, from the boards' joint map by world position (north at v = 1, as the texture's flipY and each board's ruv).
@@ -333,11 +341,11 @@ export function buildSandtable(scene, S, opts = {}) {
           c = mix(vec3(${SEA_DEEP.join(', ')}), vec3(${SEA_MID.join(', ')}), n * ${SEA_GRAIN.toFixed(2)} + (1. - open) * ${(1 - SEA_GRAIN).toFixed(2)});
           c = mix(c, vec3(${SEA_SHALLOW.join(', ')}), max(sm.r, (1. - open) * ${SEA_SHELF_TINT.toFixed(2)}));
           c = mix(c, vec3(.42, .5, .5), sm.g * (.75 + .25 * sin(uTimeW * .8 + p.x * 3.)));` : ''}
-          diffuseColor.a = .93;`}
+          ${kind === 'lake' ? '' : 'diffuseColor.a = .93;'}`}
           // Wave crests: short pale strokes gathered in bands.
           float cr = smoothstep(.72, .92, w_n(p * vec2(9., 34.) + vec2(uTimeW * .03, 0.))) * smoothstep(.5, .7, w_n(p * .8 + 3.));
-          c = mix(c, vec3(.6, .72, .8), cr * (${kind === 'sea' ? `${SEA_CREST.toFixed(2)} * (1. - ${SEA_CREST_FADE.toFixed(2)} * uDetailFade)` : '.4'}));
-          diffuseColor.rgb = c * ${kind === 'sea' ? '1.' : kind === 'lake' ? '.5' : '.8'};
+          c = mix(c, vec3(.6, .72, .8), cr * (${kind === 'sea' ? `${SEA_CREST.toFixed(2)} * (1. - ${SEA_CREST_FADE.toFixed(2)} * uDetailFade)` : '.18'}));
+          diffuseColor.rgb = c * ${kind === 'sea' ? '1.' : kind === 'lake' ? '.72' : '.82'};
         }
         #include <map_fragment>`);
     };
@@ -346,11 +354,21 @@ export function buildSandtable(scene, S, opts = {}) {
   const lakeMat = waterMat('lake'), riverMat = waterMat('river'), seaMat = waterMat('sea');
   for (const w of meta.water) {
     const g = new THREE.BufferGeometry();
+    const nVerts = w.v.length / 3;
     g.setAttribute('position', new THREE.Float32BufferAttribute(w.v, 3)); g.setIndex(w.i);
-    g.setAttribute('ruv', new THREE.Float32BufferAttribute(w.uv ?? new Array(w.v.length / 3 * 2).fill(0.5), 2));
+    g.setAttribute('ruv', new THREE.Float32BufferAttribute(w.uv ?? new Array(nVerts * 2).fill(0.5), 2));
+    // Boundary-edge shore feathering for inland lakes (V-09): boundary vertices (edges used once) get 0, interior gets 1.
+    const shore = new Float32Array(nVerts).fill(1);
+    if (w.kind !== 'river' && w.i?.length) {
+      const edgeCount = new Map();
+      const addEdge = (a, b) => { const k = a < b ? `${a}_${b}` : `${b}_${a}`; edgeCount.set(k, (edgeCount.get(k) || 0) + 1); };
+      for (let t = 0; t + 2 < w.i.length; t += 3) { addEdge(w.i[t], w.i[t + 1]); addEdge(w.i[t + 1], w.i[t + 2]); addEdge(w.i[t + 2], w.i[t]); }
+      for (const [k, cnt] of edgeCount) if (cnt === 1) { const [a, b] = k.split('_').map(Number); shore[a] = 0; shore[b] = 0; }
+    }
+    g.setAttribute('aShore', new THREE.BufferAttribute(shore, 1));
     // Water lies level whatever slope its ribbon runs down: a normal tilted with the slope mirrors the sun into the
     // camera as a white patch (the 金沙江 on the plateau's edge).
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(w.v.length / 3).fill([0, 1, 0]).flat(), 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(nVerts).fill([0, 1, 0]).flat(), 3));
     // A river's alpha at each pair of points: its source fades in, its mouth fades out over the sea.
     if (w.f) g.setAttribute('color', new THREE.Float32BufferAttribute(w.f.flatMap((a) => [1, 1, 1, a, 1, 1, 1, a]), 4));
     // Blender winding is flipped by its y↔z swap; the game's ribbons face up either way (double-sided).
@@ -359,6 +377,7 @@ export function buildSandtable(scene, S, opts = {}) {
   riverMat.side = lakeMat.side = THREE.DoubleSide; riverMat.vertexColors = true;
   // Sea: only inside the frame; a shallows ramp from the ground's own height under it.
   const seaGeo = new THREE.PlaneGeometry(X1 - X0, Z1 - Z0); seaGeo.setAttribute('ruv', seaGeo.attributes.uv);
+  seaGeo.setAttribute('aShore', new THREE.BufferAttribute(new Float32Array(seaGeo.attributes.position.count).fill(1), 1));
   const sea = new THREE.Mesh(seaGeo, seaMat);
   sea.rotation.x = -Math.PI / 2; sea.position.set((X0 + X1) / 2, SEA_Y, (Z0 + Z1) / 2); scene.add(sea);
 

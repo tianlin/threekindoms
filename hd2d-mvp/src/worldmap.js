@@ -244,7 +244,7 @@ export function buildWorld(scene, cities, seed = 5, region = null) {
   const azure = azureWaterTex();
   const waterMat = (repeat) => {
     const t = azure.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); t.needsUpdate = true;
-    return new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity: 0.9, roughness: 0.32, metalness: 0.05, emissive: '#0a3a62', emissiveIntensity: 0.25, depthWrite: false });
+    return new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity: 0.9, roughness: 0.85, metalness: 0.02, emissive: '#0a3a62', emissiveIntensity: 0.22, depthWrite: false });
   };
   const seaW = X1 - X0 + 30, seaH = Z1 - Z0 + 30, seaMat = waterMat([seaW / 2, seaH / 2]);
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(seaW, seaH), seaMat);

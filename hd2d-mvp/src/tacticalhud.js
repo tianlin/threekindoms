@@ -334,14 +334,19 @@ export async function runTactical({ battle, hs, looks, troopLooks = {}, view, du
     // Cast → effect → outcome, so the result is not given away before the performance. No sound of its own from the cast to the
     // outcome, as on the original (all six traced, 咒缚 and 挑发 failing too: under the 白兵 theme alone, devblog #786 #787 黑色风车):
     // the remake's war-start phrase here was the original's 升级 phrase (123×4), and a failure added 取消, 爆炎's burst 爆音.
-    const mine = ev.side === hs;
-    await banner(ev.name, mine ? '#6ab8ff' : '#ff8a70');
-    await view.play({ ...ev, type: 'tactic' }, hooks);
-    log(t(mine ? 'tactical.log_tactic_ours' : 'tactical.log_tactic_foe', { name: ev.name, result: t(!ev.ok ? 'tactical.tac_failed' : ev.id === 'blast' && !ev.center ? 'tactical.tac_blast_off' : 'tactical.tac_ok') }));
-    if (!ev.ok) await banner(t('tactical.banner_failed', { name: ev.name }), '#777');
+    if (opening) opening.hidden = true;
+    try {
+      const mine = ev.side === hs;
+      await banner(ev.name, mine ? '#6ab8ff' : '#ff8a70');
+      await view.play({ ...ev, type: 'tactic' }, hooks);
+      log(t(mine ? 'tactical.log_tactic_ours' : 'tactical.log_tactic_foe', { name: ev.name, result: t(!ev.ok ? 'tactical.tac_failed' : ev.id === 'blast' && !ev.center ? 'tactical.tac_blast_off' : 'tactical.tac_ok') }));
+      if (!ev.ok) await banner(t('tactical.banner_failed', { name: ev.name }), '#777');
+    } finally {
+      if (opening && !begun && !root.classList.contains('dueling')) opening.hidden = false;
+    }
   }
   const hooks = {
-    sfx: (k) => audio.sfx(k),
+    sfx: (k, opt) => audio.sfx(k, opt),
     update,
     // 追击 at the edge (core/tactical.js pursue()), worded as the original's 18:7E / 18:FA. Silent, hit or not, as on the original
     // (traced 2026-11-26: docs/review-assets/2026-11-26/pursuit-audio); the remake had played the 升级 phrase (123×4) on a hit.
@@ -362,7 +367,11 @@ export async function runTactical({ battle, hs, looks, troopLooks = {}, view, du
     // Cut to the 单挑 scene: the field HUD steps aside and both generals ride in before the face-off panel appears.
     // The console goes inert under it, not only see-through: the pad's focus left on an order would otherwise walk its hidden
     // buttons (src/pad.js shown() reads an element's own opacity) and their notes stand over the duel.
-    root.classList.add('dueling'); con.inert = true; view.setInsets?.(0, 0);
+    root.classList.add('dueling');
+    con.inert = true; con.setAttribute('aria-hidden', 'true');
+    for (const b of con.querySelectorAll('button')) { b.dataset.oldTab = b.hasAttribute('tabindex') ? String(b.tabIndex) : ''; b.tabIndex = -1; }
+    if (opening) opening.hidden = true;
+    view.setInsets?.(0, 0);
     await stage.enter(battle, looks);
     // Face-off: a name plate with a live HP bar in each top corner keeps the diorama clear; the order console steps aside.
     // The bar is out of the officer's own 体力 cap (as the 人物志 and war-map bars are), not the 体力 he rode in with,
@@ -496,7 +505,7 @@ export async function runTactical({ battle, hs, looks, troopLooks = {}, view, du
       if (sideOf(r.loot.id) === hs) audio.sfx('sfx-income');
       await message(t('duel.loot_title'), t(e.kind === 'weapon' ? 'duel.loot_weapon' : 'duel.loot_armor', { who: name(r.loot.id), item: equipName(e.id), n: e.kind === 'weapon' ? e.atk : e.dfn }), r.loot.id, sideOf(r.loot.id) === hs ? 'joy' : 'calm');
     }
-    panel.remove(); root.classList.remove('dueling'); con.inert = false; setTimeout(frame, 350);
+    panel.remove(); root.classList.remove('dueling'); con.inert = false; con.removeAttribute('aria-hidden'); for (const b of con.querySelectorAll('button')) { if (b.dataset.oldTab != null) { if (b.dataset.oldTab === '') b.removeAttribute('tabindex'); else b.tabIndex = Number(b.dataset.oldTab); delete b.dataset.oldTab; } } setTimeout(frame, 350);
     await stage.view.pullBack();
     if (r.ended || r.defected != null) audio.stopBgm(); // 说得 results 2–4 stop the duel theme at the scene change ($E57F).
     await stage.exit();
@@ -508,6 +517,7 @@ export async function runTactical({ battle, hs, looks, troopLooks = {}, view, du
     else if (r.retreated != null) log(t('duel.log_left', { who: name(r.retreated) }));
     if (r.surrendered == null && !r.endSkirmish) audio.playBgm('bgm-skirmish');
     drawTop(); drawConsole();
+    if (!begun && !battle.over && opening) opening.hidden = false;
   }
   async function answerTaunt(ev) {
     // Asked even under 自动: whether our general rides out is the player's call, never taken for them (T09).
@@ -619,7 +629,7 @@ export async function runTactical({ battle, hs, looks, troopLooks = {}, view, du
       battle.side[s].pursuit ? h('span', { class: 'tq-res-note' }, battle.side[s].pursuit.hit ? t('tactical.res_pursued', { dmg: battle.side[s].pursuit.dmg }) : t('tactical.res_escaped')) : null,
       res[s].fate ? h('em', {}, t(`tactical.fate_${res[s].fate}`)) : null))),
     h('button', { class: 'tq-btn primary', onclick: () => done?.() }, t('tactical.back_to_war')));
-  con.inert = true; // The orders fade out under the result and must leave keyboard and pad navigation.
+  con.inert = true; con.setAttribute('aria-hidden', 'true'); for (const b of con.querySelectorAll('button')) { b.dataset.oldTab = b.hasAttribute('tabindex') ? String(b.tabIndex) : ''; b.tabIndex = -1; } // The orders fade out under the result and must leave keyboard and pad navigation (including Chromium 101).
   root.append(sum);
   let done; await new Promise((r) => { done = r; setTimeout(r, auto ? 2500 : 60000); });
   root.remove(); removeEventListener('resize', reframe); view.setInsets?.(0, 0);

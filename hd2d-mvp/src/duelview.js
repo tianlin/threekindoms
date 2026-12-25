@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { unitTex, treeTex, canvasTex, rng } from './pixel.js';
-import { edgeOcclusion, scatterTufts, backdrop, lightShafts, slash, thrust, sparkBurst, dustPuff, ring as groundRing, skyLit, release, shakeOffset, shakeLevel, hazeBack } from './fx.js';
+import { edgeOcclusion, scatterTufts, backdrop, lightShafts, slash, thrust, sparkBurst, dustPuff, ring as groundRing, skyLit, release, shakeOffset, shakeLevel, hazeBack, glowTex } from './fx.js';
 import { seasonalize } from './seasons.js';
 import { genericArt } from './core/pack.js';
 import { seasonEnv } from './seasonenv.js';
@@ -105,7 +105,15 @@ export function createDuelView(T, sprites = {}, audio) {
   env.backdrop(sky);
   let place = env.set({ month: 2, city: 12 });
 
-  let set = null, cast = [], riders = [], time = 0, shake = 0, flags = [], crew = [];
+  let set = null, cast = [], riders = [], time = 0, shake = 0, flags = [], crew = [], waterMap = null, mistTexCache = null;
+  const softShadowTex = canvasTex(64, 64, (q) => {
+    const gr = q.createRadialGradient(32, 32, 2, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(0,0,0,0.44)');
+    gr.addColorStop(0.6, 'rgba(0,0,0,0.18)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    q.fillStyle = gr; q.fillRect(0, 0, 64, 64);
+  });
+  softShadowTex.magFilter = softShadowTex.minFilter = THREE.LinearFilter;
   const shakeV = new THREE.Vector3();
   let siegeOf = null; // under the walls (setPlace): { color, look } of the castle's holder
   const cam = { pos: new THREE.Vector3(0, 4, 13), look: new THREE.Vector3(0, 0.6, 0) };
@@ -113,6 +121,18 @@ export function createDuelView(T, sprites = {}, audio) {
   const vignette = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false,
     map: canvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 12, 32, 32, 46); gr.addColorStop(0, 'rgba(8,4,2,0)'); gr.addColorStop(1, 'rgba(8,4,2,0.85)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }) }));
   vignette.material.map.magFilter = vignette.material.map.minFilter = THREE.LinearFilter; vignette.renderOrder = 999; vignette.frustumCulled = false; scene.add(vignette);
+  // Parked prewarm objects so hit sparks/rings/slash/dust compile during prewarm(dview) rather than mid-duel (G-08).
+  const _warmPts = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3)), new THREE.PointsMaterial({ map: glowTex, size: 0.2, transparent: true, depthWrite: false, fog: false, opacity: 0 }));
+  _warmPts.position.set(-400, -400, -400); _warmPts.userData.noSeason = true; scene.add(_warmPts);
+  const _warmRing = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 16), new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, depthWrite: false, opacity: 0, side: THREE.DoubleSide }));
+  _warmRing.position.set(-400, -400, -400); _warmRing.userData.noSeason = true; scene.add(_warmRing);
+  const _warmAddMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, opacity: 0 }));
+  _warmAddMesh.position.set(-400, -400, -400); _warmAddMesh.userData.noSeason = true; scene.add(_warmAddMesh);
+  const _warmAddPts = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3)), new THREE.PointsMaterial({ map: glowTex, size: 0.2, color: '#ffd070', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false, opacity: 0 }));
+  _warmAddPts.position.set(-400, -400, -400); _warmAddPts.userData.noSeason = true; scene.add(_warmAddPts);
+  const _warmSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, opacity: 0 }));
+  _warmSprite.position.set(-400, -400, -400); _warmSprite.userData.noSeason = true; scene.add(_warmSprite);
+  const _instM4 = new THREE.Matrix4(), _instQ = new THREE.Quaternion(), _instP = new THREE.Vector3(), _instS = new THREE.Vector3();
   const dim = (to, ms) => { const o0 = vignette.material.opacity; return tween(ms, (k) => { vignette.material.opacity = lerp(o0, to, ease(k)); }); };
   // Tight DoF is reserved for 舍身 (and deathblows), never for regular swings.
   let pull = 0, pulled = false;
@@ -131,7 +151,7 @@ export function createDuelView(T, sprites = {}, audio) {
   // rider's own `hold` (s, real time) stops only the tweens and idle loop started for him (tween's `who`), so the
   // striker can stop dead on contact while the struck rider still reels.
   const tasks = new Set();
-  let freeze = 0, timeScale = 1, aborted = false, lastNow = 0;
+  let freeze = 0, timeScale = 1, simTime = 0, aborted = false, lastNow = 0;
   // fx off (setFx(false)) strips sparks, arcs, flashes, shake, dust and numbers so the motion alone can be judged.
   let fx = true;
   function tween(ms, f = () => {}, done, who = null) {
@@ -144,7 +164,7 @@ export function createDuelView(T, sprites = {}, audio) {
   // ($C8BE), 舍身 leaps on 97 ($CA35) and strikes on 104 ($CB3E): the same on a hit and a miss. Two riders galloping at once share a beat.
   const RIDE_BEAT = 533, CONTACT = { feint: 'sfx-chime', attack: 'sfx-duel-blow', desperate: 'sfx-duel-desperate' };
   let hoofAt = -Infinity;
-  const hoof = () => { const t = performance.now(); if (t - hoofAt < 120) return; hoofAt = t; audio?.sfx('sfx-duel-ride'); };
+  const hoof = (x = 0) => { const t = performance.now(); if (t - hoofAt < 120) return; hoofAt = t; audio?.sfx('sfx-duel-ride', { pan: Math.max(-0.55, Math.min(0.55, x * 0.08)) }); };
   function tick(dt) {
     for (const R of riders) if (R.hold > 0) R.hold = Math.max(0, R.hold - dt);
     if (timeScale !== 1 && performance.now() >= slowUntil) timeScale = 1;
@@ -165,10 +185,24 @@ export function createDuelView(T, sprites = {}, audio) {
     for (const t of [...tasks]) { tasks.delete(t); try { t.f(1); t.done?.(); } catch {} t.res(); }
   }
 
+  const groundTexCache = new Map();
+  function groundTex(name) {
+    if (!groundTexCache.has(name)) {
+      groundTexCache.set(name, new THREE.TextureLoader().loadAsync(`assets/ai/warground/${name}.webp`).then((t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.magFilter = THREE.LinearFilter;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.anisotropy = 8;
+        return t;
+      }).catch(() => null));
+    }
+    return groundTexCache.get(name);
+  }
   // foeX: the side (-1 left, 1 right) the castle holder's enemy rides in from; the archers face that way.
   function buildSet(terrain, foeX = -1) {
     if (set) scene.remove(set);
-    flags = []; crew = [];
+    flags = []; crew = []; waterMap = null;
     set = new THREE.Group(); scene.add(set);
     const r = rng(terrain * 17 + 3);
     // On the castle's own cell the duel is before its gate, on the open ground outside the walls (as round the
@@ -183,49 +217,161 @@ export function createDuelView(T, sprites = {}, audio) {
     const cx = (i) => (i - CW / 2 + 0.5) * S, cz = (j) => (j - Z0) * S;
     const blocks = [];
     for (let j = 0; j < CD; j++) for (let i = 0; i < CW; i++) {
-      // The fighting lane is flat so hooves stay on one ground line.
-      let h = 0.25 + (j >= Z0 - 1 && j <= Z0 + 2 ? 0 : r() < 0.25 ? 0.06 : 0);
+      // Smooth flat stage across the battlefield so no jagged 0.06 block ledges break the grass plane.
+      let h = 0.25;
       if (j <= 1 && terrain === RIVER) h = 0.02;
       hts[j * CW + i] = h;
       blocks.push(new THREE.BoxGeometry(S, h + 1, S).translate(cx(i), (h - 1) / 2, cz(j)));
     }
     // All the blocks are one mesh with one group per face material: as a mesh each (476, six faces apiece) they
     // were ~4,500 draw calls between the picture and the shadow map, ~2.5 ms of CPU a frame (PERF, 2026-11-09).
-    const ground = new THREE.Mesh(mergeByMaterial(blocks), mats);
+    const groundGeo = mergeByMaterial(blocks);
+    // World-space UVs across top faces so painted warground swatches tile seamlessly with zero 0.8-cell grid repeat (V-02).
+    const gPos = groundGeo.attributes.position, gNrm = groundGeo.attributes.normal, gUv = groundGeo.attributes.uv;
+    for (let i = 0; i < gPos.count; i++) {
+      if (gNrm && gNrm.getY(i) > 0.5) gUv.setXY(i, gPos.getX(i) / 3.8, -gPos.getZ(i) / 3.8);
+    }
+    gUv.needsUpdate = true;
+    const ground = new THREE.Mesh(groundGeo, mats);
     ground.castShadow = ground.receiveShadow = true; ground.userData.tile = tile; set.add(ground);
     // Beyond the blocks the same ground runs on flat to the horizon, so no framing (the wide opening, a narrow
     // window's pull-back) ever looks over the stage's edge.
     const far = top.clone(); far.userData = top.userData; far.wrapS = far.wrapT = THREE.RepeatWrapping; far.repeat.set(150, 75); far.needsUpdate = true;
     // By a river it stops at the near bank (z -2.8): open water runs from there back to the far bank's strip.
     const near = terrain === RIVER && !siege ? -2.8 : -26;
-    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(120, 34 - near), new THREE.MeshStandardMaterial({ map: far, roughness: 1, color: '#c8c0b0' }));
+    const skirtMat = new THREE.MeshStandardMaterial({ map: far, roughness: 1, color: '#c8c0b0' });
+    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(120, 34 - near), skirtMat);
     skirt.rotation.x = -Math.PI / 2; skirt.position.set(0, 0.22, (34 + near) / 2); skirt.receiveShadow = true; skirt.userData.tile = tile; set.add(skirt);
     const hAt = (i, j) => (i < 0 || j < 0 || i >= CW || j >= CD ? null : hts[j * CW + i]);
     const cells = []; for (let j = 0; j < CD; j++) for (let i = 0; i < CW; i++) cells.push({ x: i, y: j });
     edgeOcclusion(set, cells, hAt, cx, cz);
+    // Organic dirt riding track reusing painted warground/dirt.webp through a feathered wavy alphaMask (V-02).
+    let roadMat = null, roadAlpha = null;
+    if (terrain !== RIVER && terrain !== 1) {
+      const roadTex = canvasTex(128, 64, (q) => {
+        const rr = rng(terrain * 31 + 11);
+        for (let x = 0; x < 128; x++) {
+          const wob = Math.sin(x / 128 * Math.PI * 2) * 3.5 + Math.sin(x / 128 * Math.PI * 6 + 1.2) * 1.8;
+          const half = 17 + Math.sin(x / 128 * Math.PI * 4 + 0.4) * 3.5;
+          const cy = 32 + wob;
+          const gr = q.createLinearGradient(0, cy - half, 0, cy + half);
+          gr.addColorStop(0, 'rgba(128,96,60,0)');
+          gr.addColorStop(0.24, 'rgba(122,90,56,0.44)');
+          gr.addColorStop(0.5, 'rgba(104,76,46,0.68)');
+          gr.addColorStop(0.76, 'rgba(122,90,56,0.44)');
+          gr.addColorStop(1, 'rgba(128,96,60,0)');
+          q.fillStyle = gr; q.fillRect(x, 0, 1, 64);
+        }
+        for (let i = 0; i < 320; i++) {
+          q.fillStyle = rr() < 0.55 ? 'rgba(72,50,28,0.34)' : 'rgba(176,144,102,0.28)';
+          q.fillRect(rr() * 128, 12 + rr() * 40, 1 + rr() * 2.2, 1 + rr() * 1.3);
+        }
+      }, { repeat: true });
+      roadTex.magFilter = roadTex.minFilter = THREE.LinearFilter; roadTex.repeat.set(6, 1);
+      roadAlpha = canvasTex(128, 64, (q) => {
+        q.fillStyle = '#000'; q.fillRect(0, 0, 128, 64);
+        for (let x = 0; x < 128; x++) {
+          const wob = Math.sin(x / 128 * Math.PI * 2) * 3.5 + Math.sin(x / 128 * Math.PI * 6 + 1.2) * 1.8;
+          const half = 17 + Math.sin(x / 128 * Math.PI * 4 + 0.4) * 3.5;
+          const cy = 32 + wob;
+          const gr = q.createLinearGradient(0, cy - half, 0, cy + half);
+          gr.addColorStop(0, 'rgb(0,0,0)');
+          gr.addColorStop(0.24, 'rgb(165,165,165)');
+          gr.addColorStop(0.5, 'rgb(235,235,235)');
+          gr.addColorStop(0.76, 'rgb(165,165,165)');
+          gr.addColorStop(1, 'rgb(0,0,0)');
+          q.fillStyle = gr; q.fillRect(x, 0, 1, 64);
+        }
+      }, { repeat: true });
+      roadAlpha.magFilter = roadAlpha.minFilter = THREE.LinearFilter; roadAlpha.repeat.set(6, 1);
+      roadMat = new THREE.MeshStandardMaterial({ map: roadTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+      const road = new THREE.Mesh(new THREE.PlaneGeometry(52, 3.6), roadMat);
+      road.rotation.x = -Math.PI / 2; road.position.set(0, 0.256, LANE); road.receiveShadow = true; road.userData.noSeason = true; set.add(road);
+    }
+    let wMat = null, wWide = 0, wDeep = 0;
     if (terrain === RIVER) {
-      const wide = siege ? CW * S : 120, deep = siege ? 2 * S : -2.8 - BACK + 0.4, wz = siege ? cz(0.5) : (-2.8 + BACK - 0.4) / 2;
-      const map = T.water.clone(); map.userData = T.water.userData; map.repeat.set(wide / (CW * S), deep / (2 * S)); map.needsUpdate = true;
-      const w = new THREE.Mesh(new THREE.PlaneGeometry(wide, deep), new THREE.MeshStandardMaterial({ map, transparent: true, opacity: 0.85, roughness: 0.4, emissive: '#1a3a5a', emissiveIntensity: 0.2 }));
+      wWide = siege ? CW * S : 120; wDeep = siege ? 2 * S : -2.8 - BACK + 0.4;
+      const wz = siege ? cz(0.5) : (-2.8 + BACK - 0.4) / 2;
+      const map = T.water.clone(); map.userData = T.water.userData; map.repeat.set(wWide / (CW * S), wDeep / (2 * S)); map.needsUpdate = true;
+      wMat = new THREE.MeshStandardMaterial({ map, transparent: true, opacity: 0.86, roughness: 0.85, metalness: 0.02, emissive: '#1a3a5a', emissiveIntensity: 0.2 });
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(wWide, wDeep), wMat);
       w.rotation.x = -Math.PI / 2; w.position.set(0, 0.16, wz); w.userData.water = true; set.add(w);
     }
+    // Load painted warground swatches so duel ground, track and water match the war/tactical HD-2D look (V-02).
+    const gName = terrain === 0 ? 'forest-floor' : terrain === 1 ? 'sand' : terrain === 4 ? 'hilltop'
+      : place.plate === 'spring' ? 'grass-spring' : (place.plate === 'autumn' || place.plate === 'winter' || place.plate === 'winter-south') ? 'grass-autumn' : 'grass';
+    const mine = set;
+    const paintReady = Promise.all([
+      groundTex(gName),
+      roadMat ? groundTex('dirt') : Promise.resolve(null),
+      wMat ? groundTex('water') : Promise.resolve(null),
+    ]).then(([gt, dt, wt]) => {
+      if (set !== mine) return;
+      if (gt) {
+        const gClone = gt.clone(); gClone.userData = gt.userData; gClone.wrapS = gClone.wrapT = THREE.RepeatWrapping; gClone.needsUpdate = true;
+        mats[2].map = gClone; mats[2].color.set('#d8d0c4'); mats[2].needsUpdate = true;
+        const farTile = terrain === MOUNT ? 6.4 : 3.8;
+        const farPainted = gt.clone(); farPainted.userData = gt.userData; farPainted.wrapS = farPainted.wrapT = THREE.RepeatWrapping;
+        farPainted.repeat.set(120 / farTile, (34 - near) / farTile); farPainted.needsUpdate = true;
+        skirtMat.map = farPainted; skirtMat.color.set(terrain === MOUNT ? '#c4bcb0' : '#d8d0c4'); skirtMat.needsUpdate = true;
+      }
+      if (dt && roadMat && roadAlpha) {
+        const dirtClone = dt.clone(); dirtClone.userData = dt.userData; dirtClone.wrapS = dirtClone.wrapT = THREE.RepeatWrapping;
+        dirtClone.repeat.set(52 / 3.8, 3.6 / 3.8); dirtClone.needsUpdate = true;
+        roadMat.map = dirtClone; roadMat.alphaMap = roadAlpha; roadMat.color.set('#c4b49a'); roadMat.opacity = 0.88; roadMat.needsUpdate = true;
+      }
+      if (wt && wMat) {
+        const wc = wt.clone(); wc.userData = wt.userData; wc.wrapS = wc.wrapT = THREE.RepeatWrapping;
+        wc.repeat.set(wWide / 4.2, wDeep / 4.2); wc.needsUpdate = true;
+        wMat.map = wc; wMat.needsUpdate = true; waterMap = wc;
+      }
+    });
+    // Placeholder 16x24 circle trees are only kept if the painted duelsets backdrop fails to load (E-25 / V-22).
+    const placeholders = [];
     if (terrain !== MOUNT && terrain !== 1 && !siege) {
       const trees = terrain === FOREST ? 20 : 7;
       for (let i = 0; i < trees; i++) {
         const t = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.95), skyLit(new THREE.MeshStandardMaterial({ map: treeTex(i * 13 + terrain), alphaTest: 0.5, side: THREE.DoubleSide, color: '#b8b8a8' })));
-        // Clear of the band behind the riders (|x| < 4.5) outside a forest, so no trunk cuts a duelist's outline.
         let x = (r() - 0.5) * CW * S; if (terrain !== FOREST && Math.abs(x) < 4.5) x = Math.sign(x || 1) * (4.5 + r() * 4);
         t.position.set(x, 0.25 + 0.97, cz(terrain === RIVER ? 2 : 0) - r() * 0.6); t.castShadow = true; t.userData.foliage = 'leaf'; set.add(t);
+        placeholders.push(t);
       }
     }
-    // Tufts stay out of the riders' lane so they never cut across the hooves.
-    const tufts = [];
-    if (terrain !== 1) for (let i = 0; i < 130; i++) { const z = -3.8 + r() * 11; if (z < -0.1 || z > 2) tufts.push([(r() - 0.5) * CW * S, 0.25, z]); }
-    scatterTufts(set, tufts, terrain + 5);
-    seasonalize(set, place);
-    const mine = set, add = (g) => { if (set === mine && g) set.add(g); };
-    if (siege) cityWall(siege, place.plate === 'winter', foeX).then(add);
-    else farSide(['forest', 'sand', 'plain', 'river', 'mount'][terrain], r, place.plate === 'winter').then(add);
+    // Subtle low olive/dry grass blades (no stiff bright red square flowers) keeping hooves and silhouettes dominant (V-02).
+    if (terrain !== 1) {
+      const grassBladeTex = canvasTex(8, 8, (q) => {
+        q.fillStyle = '#5c7238'; q.fillRect(2, 4, 1, 4); q.fillRect(5, 5, 1, 3);
+        q.fillStyle = '#738646'; q.fillRect(1, 5, 1, 3); q.fillRect(4, 3, 1, 5);
+        q.fillStyle = '#8b9652'; q.fillRect(3, 5, 1, 3);
+      });
+      const gm = new THREE.MeshStandardMaterial({ map: grassBladeTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 });
+      const gg = new THREE.PlaneGeometry(0.18, 0.13);
+      const pts = [];
+      for (let i = 0; i < 65; i++) { const z = -3.8 + r() * 10.5; if (z < -0.1 || z > 2) pts.push([(r() - 0.5) * CW * S, 0.25, z, r() * Math.PI]); }
+      if (pts.length) {
+        const im = new THREE.InstancedMesh(gg, gm, pts.length * 2), bladeQ = new THREE.Quaternion(), upY = new THREE.Vector3(0, 1, 0);
+        pts.forEach(([x, y, z, a], i) => {
+          for (let j = 0; j < 2; j++) {
+            _instM4.compose(_instP.set(x, y + 0.06, z), bladeQ.setFromAxisAngle(upY, a + j * Math.PI / 2), _instS.set(1, 1, 1));
+            im.setMatrixAt(i * 2 + j, _instM4);
+          }
+        });
+        im.instanceMatrix.needsUpdate = true; im.userData.foliage = 'grass'; set.add(im);
+      }
+    }
+    let ready = null;
+    if (siege) ready = cityWall(siege, place.plate === 'winter', foeX);
+    else ready = farSide(['forest', 'sand', 'plain', 'river', 'mount'][terrain], r, place.plate === 'winter');
+    // Apply seasonalize to the stage AFTER painted textures attach (seasonalize clones materials and reads
+    // toneOf(m.map)), and BEFORE adding farSide/cityWall (which run their own seasonalize pass).
+    return Promise.all([ready, paintReady]).then(([fg]) => {
+      if (set !== mine) return;
+      seasonalize(set, place);
+      if (fg) {
+        for (const p of placeholders) p.visible = false; // hide flat circle stand-ins when painted backdrop succeeds
+        set.add(fg);
+      }
+    });
   }
 
   // ---------- The city wall (siege) ----------
@@ -258,15 +404,20 @@ export function createDuelView(T, sprites = {}, audio) {
     card(gt, gw, gh, 0, BACK);
     // Wall runs: a hair of overlap under the gate sheet's cut edges, slightly behind it so the gate wins.
     for (const sx of [-1, 1]) for (let k = 0; k < 2; k++) card(wt, ww, wh, sx * (gw / 2 + ww / 2 + k * ww - 0.04 - k * 0.02), BACK - 0.02);
-    // Archers on the walkway between the gate tower and the frame's edge, a few to each side.
+    // Archers on the walkway as one InstancedMesh (G-07).
     const walk = y0 + (G.size[1] - G.crenel) * u - 0.05 * WALL_H, r = rng(5), tower = G.tower ? [(G.tower[0] - G.size[0] / 2) * u, (G.tower[1] - G.size[0] / 2) * u] : [-2, 2];
     const tex = sprites[`${look}-archer`] || unitTex(look, 'archer'), ah = 0.22 * WALL_H, aw = (ah * tex.image.width) / tex.image.height;
+    const archerItems = [];
     for (const sx of [-1, 1]) for (let i = 0; i < 10; i++) {
       const x = sx < 0 ? tower[0] - 0.7 - i * 0.95 - r() * 0.25 : tower[1] + 0.7 + i * 0.95 + r() * 0.25;
-      const m = billboard(tex, aw, ah, foeX < 0);
-      m.material.color.set('#e0d8cc'); m.castShadow = false; m.userData.noSeason = true;
-      const y = walk + ah / 2; m.position.set(x, y, BACK - 0.35); m.userData = { y0: y, phase: r() * 6, noSeason: true }; g.add(m); crew.push(m);
+      archerItems.push({ x, y0: walk + ah / 2, z: BACK - 0.35, phase: r() * 6, flip: foeX < 0 ? -1 : 1 });
     }
+    const archerMat = skyLit(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, color: '#e0d8cc' }));
+    const archers = new THREE.InstancedMesh(new THREE.PlaneGeometry(aw, ah), archerMat, archerItems.length);
+    _instQ.identity();
+    archerItems.forEach((it, idx) => { _instM4.compose(_instP.set(it.x, it.y0, it.z), _instQ, _instS.set(it.flip, 1, 1)); archers.setMatrixAt(idx, _instM4); });
+    archers.instanceMatrix.needsUpdate = true; archers.castShadow = false; archers.userData = { noSeason: true, items: archerItems };
+    g.add(archers); crew.push(archers);
     // Banners in the holder's colour on the poles painted along the parapet, and one on each wall run.
     const c = new THREE.Color(color), dark = '#' + c.clone().multiplyScalar(0.6).getHexString(), lit = '#' + c.clone().lerp(new THREE.Color('#ffffff'), 0.25).getHexString();
     // A tall banner with a gold-edged swallowtail foot, a shade darker down the fly edge.
@@ -299,8 +450,10 @@ export function createDuelView(T, sprites = {}, audio) {
     const all = await setMeta, name = snow && all[`${base}-snow`] ? `${base}-snow` : base;
     const M = all[name], tex = M && (await sheet(name, 'duelsets'));
     if (!tex) return null;
-    const w = M.size[0] / M.unit, h = M.size[1] / M.unit, g = new THREE.Group(), x0 = -r() * w, y0 = base === 'river' ? 0.16 : 0.22;
-    const mat = skyLit(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, roughness: 1, color: '#e6ded2' }));
+    const w = M.size[0] / M.unit, h = M.size[1] / M.unit, g = new THREE.Group(), y0 = base === 'river' ? 0.16 : 0.22;
+    // Shift start offset away from the centre axis so any mirror seam stays clear of the duelists' gap.
+    const x0 = base === 'river' ? 0.15 : (M.seam === 'mirror' || M.filler ? -w * 0.22 : -r() * w);
+    const mat = skyLit(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, roughness: 1, color: base === 'river' ? '#f0eae0' : '#e6ded2' }));
     // One mesh for the whole run: seasons.js picks its tint and snow per object, so tiles never differ.
     // A sheet with one landmark (meta.filler: the share of its width, from the left, that is free of it) shows
     // it once every third tile; the tiles between are that free stretch and its mirror image, which meet the
@@ -320,6 +473,36 @@ export function createDuelView(T, sprites = {}, audio) {
       x += step(k);
     }
     const m = new THREE.Mesh(mergeGeometries(tiles), mat); m.position.set(0, y0 + h / 2, BACK); m.receiveShadow = true; m.userData = name === base ? { foliage: 'grass' } : { noSeason: true }; g.add(m);
+    // Soft low horizon mist band anchoring the painted backdrop strip to the ground plane (V-02).
+    // Feathered to 0 at both top and bottom so the vertical plane never slices a hard line into the floor or water.
+    mistTexCache ||= (() => {
+      const mt = canvasTex(1, 32, (q) => {
+        const gr = q.createLinearGradient(0, 0, 0, 32);
+        gr.addColorStop(0, 'rgba(255,255,255,0)');
+        gr.addColorStop(0.45, 'rgba(255,255,255,0.22)');
+        gr.addColorStop(0.76, 'rgba(255,255,255,0.50)');
+        gr.addColorStop(0.92, 'rgba(255,255,255,0.18)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        q.fillStyle = gr; q.fillRect(0, 0, 1, 32);
+      });
+      mt.magFilter = mt.minFilter = THREE.LinearFilter;
+      return mt;
+    })();
+    const isSnow = name !== base;
+    const mistCfg = isSnow
+      ? { color: '#dce4ee', opacity: 0.72, h: 2.8, z: BACK + 0.65 }
+      : base === 'river'
+        ? { color: '#b8cad8', opacity: 0.38, h: 2.2, z: BACK - 0.15 }
+        : base === 'mount'
+          ? { color: '#9e9480', opacity: 0.62, h: 2.5, z: BACK + 0.55 }
+          : base === 'sand'
+            ? { color: '#c4b08e', opacity: 0.60, h: 2.5, z: BACK + 0.55 }
+            : { color: '#b8c4a8', opacity: 0.72, h: 2.8, z: BACK + 0.65 };
+    const mist = new THREE.Mesh(
+      new THREE.PlaneGeometry(76, mistCfg.h),
+      new THREE.MeshBasicMaterial({ map: mistTexCache, color: mistCfg.color, transparent: true, opacity: mistCfg.opacity, depthWrite: false, fog: true }),
+    );
+    mist.position.set(0, y0 + mistCfg.h / 2 - 0.08, mistCfg.z); mist.userData.noSeason = true; g.add(mist);
     seasonalize(g, place);
     return g;
   }
@@ -329,17 +512,24 @@ export function createDuelView(T, sprites = {}, audio) {
     m.scale.x = flip ? -1 : 1; m.castShadow = true; return m;
   }
   function rank(side, count, dir) {
-    const gen = sprites[`${side}-soldier`], tex = gen || unitTex(side, 'soldier'), out = [], r = rng(count * 7 + dir);
+    const gen = sprites[`${side}-soldier`], tex = gen || unitTex(side, 'soldier'), r = rng(count * 7 + dir);
     const sh = gen ? 0.72 : 0.57, sw = gen ? (0.72 * tex.image.width) / tex.image.height : 0.62;
+    const mat = skyLit(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, color: '#d8d0c4', emissive: '#ffffff', emissiveIntensity: 0 }));
+    const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(sw, sh), mat, Math.max(1, count));
+    im.count = count; im.castShadow = true;
+    const items = [];
+    _instQ.identity();
     for (let i = 0; i < count; i++) {
       const row = i % 3, col = Math.floor(i / 3);
-      const m = billboard(tex, sw, sh, dir < 0);
-      m.material.color.set('#d8d0c4'); // the ranks stay a step behind the duelists
       const x = -dir * (6.0 + col * 0.55 + r() * 0.15), z = -1.9 + row * 0.55 + r() * 0.15, y0 = 0.25 + sh / 2;
-      m.position.set(x, y0, z); m.userData = { y0, phase: r() * 6, side: dir };
-      scene.add(m); out.push(m);
+      items.push({ x, y0, z, phase: r() * 6, flip: dir < 0 ? -1 : 1 });
+      _instM4.compose(_instP.set(x, y0, z), _instQ, _instS.set(dir < 0 ? -1 : 1, 1, 1));
+      im.setMatrixAt(i, _instM4);
     }
-    return out;
+    im.instanceMatrix.needsUpdate = true;
+    im.userData = { side: dir, items };
+    scene.add(im);
+    return [im];
   }
 
   // ---------- Riders ----------
@@ -372,11 +562,22 @@ export function createDuelView(T, sprites = {}, audio) {
       const own = sprites[`officer-${id}`], tex = own || sprites[look] || unitTex(look), img = tex.image, hh = own ? HERO_H : HERO_H * 0.9;
       body = billboard(tex, (hh * img.width) / img.height, hh, false); body.position.y = hh / 2; body.userData.ax = 0;
     }
-    // A ground ring in the side's colour (as on the 白兵 field) under a soft contact shadow.
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.9, 32), new THREE.MeshBasicMaterial({ color: look === 'attacker' ? '#3f9cff' : '#ff6a4a', transparent: true, opacity: 0.35, depthWrite: false }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.012; ring.scale.y = 0.45;
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.85, 24), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.25, depthWrite: false }));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; shadow.scale.y = 0.4;
+    // Soft radial ground disc in the side's colour under a feathered contact shadow (replaces hard RingGeometry).
+    const ringCol = look === 'attacker' ? '63,156,255' : '255,106,74';
+    const ringTex = canvasTex(64, 64, (q) => {
+      const gr = q.createRadialGradient(32, 32, 16, 32, 32, 32);
+      gr.addColorStop(0, `rgba(${ringCol},0)`);
+      gr.addColorStop(0.58, `rgba(${ringCol},0.22)`);
+      gr.addColorStop(0.76, `rgba(${ringCol},0.52)`);
+      gr.addColorStop(0.9, `rgba(${ringCol},0.16)`);
+      gr.addColorStop(1, `rgba(${ringCol},0)`);
+      q.fillStyle = gr; q.fillRect(0, 0, 64, 64);
+    });
+    ringTex.magFilter = ringTex.minFilter = THREE.LinearFilter;
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, opacity: 0.72, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.011; ring.scale.y = 0.45;
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 1.85), new THREE.MeshBasicMaterial({ map: softShadowTex, transparent: true, opacity: 0.85, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; shadow.scale.y = 0.42;
     g.add(body, shadow, ring);
     g.position.set(-dir * 9, 0.25, dir > 0 ? 1.0 : 0.82); scene.add(g);
     const R = { g, body, dir, id, look, strip, meta, unit, cards, shadow, face: dir, home: 0, loop: 'idle', loopT: Math.random() * 600, stride: 0, flash: 0, ring, react: null, hold: 0 };
@@ -430,7 +631,7 @@ export function createDuelView(T, sprites = {}, audio) {
     let lastDust = 0, beats = 0;
     const ms = (d / speed) * 1000;
     await tween(ms, (k) => {
-      if (!quiet && k * ms >= beats * RIDE_BEAT) { beats++; hoof(); }
+      if (!quiet && k * ms >= beats * RIDE_BEAT) { beats++; hoof(R.g.position.x); }
       R.g.position.x = lerp(x0, x, k);
       const at = (R.stride + d * k) / STEP[gait], step = Math.floor(at);
       show(R, frames[step % n]);
@@ -472,7 +673,7 @@ export function createDuelView(T, sprites = {}, audio) {
     const x0 = R.g.position.x, z0 = R.g.position.z, d = Math.abs(R.home - x0);
     R.loop = null;
     if (d > 0.02 || Math.abs(z - z0) > 0.02) {
-      show(R, 'recoil_step'); hoof();
+      show(R, 'recoil_step'); hoof(R.g.position.x);
       await tween(Math.min(460, 180 + d * 240), (k) => {
         const e = 1 - (1 - k) * (1 - k);
         R.g.position.x = lerp(x0, R.home, e); R.g.position.z = lerp(z0, z, e);
@@ -523,18 +724,18 @@ export function createDuelView(T, sprites = {}, audio) {
   function impact(me, foe, a, tier, ctx, frame = 'strike', react = true) {
     const T0 = TIER[tier], w = me.meta?.weapon || 'blade';
     const short = w === 'sword' || w === 'fan'; // 诸葛亮's feather fan cuts like a sword
-    // The hit-stop holds the striker on the blow (swing() waits it out) while the struck rider takes it at once and
-    // trembles; only a 舍身 (allIn) and the deathblow stop the whole scene.
+    // Hit-stop: hold the scene briefly on heavy/deathblow and give crisp micro-freeze on normal/light hits.
     const deathblow = (ctx.hp?.[foe.id] ?? 1) <= 0;
     if (deathblow) { freeze = Math.max(T0.stop, 0.14); if (fx && shakeLevel() > 0) silhouette = 1; }
-    foe.trembleT = deathblow ? freeze : T0.stop;
+    else if (tier === 'normal' || tier === 'light') freeze = Math.max(freeze, tier === 'normal' ? 0.045 : 0.025);
+    foe.trembleT = deathblow ? freeze : Math.max(T0.stop, freeze);
     const p = tipOf(me, frame); p.x = me.dir > 0 ? Math.min(p.x, foe.g.position.x + 0.2) : Math.max(p.x, foe.g.position.x - 0.2);
     p.y = Math.min(Math.max(p.y, 1.2), 2.1);
     if (fx && tier !== 'graze') {
       if (w === 'spear') thrust(scene, p, me.dir < 0, tier === 'heavy' ? 2.2 : 1.5, tween);
       else slash(scene, p, me.dir < 0, short ? (tier === 'heavy' ? 1.3 : 0.9) : tier === 'heavy' ? 1.9 : tier === 'light' ? 1.0 : 1.4, tween, short ? 0.9 : 0.55);
     }
-    if (fx) sparkBurst(scene, p, T0.sparks, T0.color, tween);
+    if (fx) sparkBurst(scene, p, Math.round(T0.sparks * 1.3), T0.color, tween);
     kick(me.dir, deathblow ? Math.max(T0.kick, 0.14) : T0.kick);
     if (tier === 'heavy' && fx) punchIn(p.x);
     if (fx) { foe.flash = T0.flash; foe.hurtT = T0.flash ? 1 : 0; }
@@ -571,8 +772,8 @@ export function createDuelView(T, sprites = {}, audio) {
     let lunge = null;
     for (const [i, [f, ms, ev]] of c.entries()) {
       show(me, f);
-      if (i === 0) hoof(); // he puts the horse in
-      if (i === goAt && cmd !== 'feint') audio?.sfx('sfx-duel-swing');
+      if (i === 0) hoof(me.g.position.x); // he puts the horse in
+      if (i === goAt && cmd !== 'feint') audio?.sfx('sfx-duel-swing', { pan: me.dir * -0.2 });
       const x0 = me.g.position.x;
       // 攻击 holds its wind-up longer (250 ms, the original takes its time over the swing); it gives a little first.
       if (i < goAt && /windup|ready/.test(f)) await tween(cmd === 'attack' && i === 0 ? Math.max(ms, 250) : ms, (k) => { me.g.position.x = x0 - dir * (cmd === 'desperate' ? 0.3 : cmd === 'feint' ? 0.05 : 0.12) * easeInBack(k); });
@@ -601,7 +802,7 @@ export function createDuelView(T, sprites = {}, audio) {
         await wait(ms);
         if (i === hitAt) {
           await lunge;
-          audio?.sfx(CONTACT[cmd]);
+          audio?.sfx(CONTACT[cmd], { pan: me.dir * 0.25 });
           if (tier) { const stop = impact(me, foe, a, tier, ctx, f); if (stop) { me.loop = null; await wait(stop * 1000); } }
           else {
             popup(t('duel.miss'), head(foe), `${foe.look} miss`);
@@ -662,14 +863,14 @@ export function createDuelView(T, sprites = {}, audio) {
     const backX = x0 - dir * 0.6, run = endX - backX, xb = backX + run * 0.42, xc = backX + run * 0.9;
     me.loop = null; foe.react = null; cutIn++;
     // 蓄势: rein back, the shot closes in a little and its edges darken.
-    show(me, 'allin_windup'); hoof();
+    show(me, 'allin_windup'); hoof(me.g.position.x);
     popup(t('duel.all_in'), head(me, 3.0), `${me.look} allin`);
     if (fx) { dim(0.68, ALLIN.back); spot(1, ALLIN.back); }
     moveCam(SHOT.pos.clone().lerp(SHOT.look, 0.06), SHOT.look.clone(), ALLIN.back + ALLIN.charge);
     const foeStep = ride(foe, foeMeet, WALK * 1.6, 'walk', true).then(() => { foe.loop = null; show(foe, 'feint_ready'); });
     await tween(ALLIN.back, (k) => { me.g.position.x = lerp(x0, backX, 1 - (1 - k) * (1 - k)); });
     // 助跑
-    hoof();
+    hoof(me.g.position.x);
     let lastDust = 0;
     await Promise.all([foeStep, tween(ALLIN.charge, (k) => {
       const x = lerp(backX, xb, k * k); me.g.position.x = x; me.g.position.z = lerp(z0, LANE, k * 0.4);
@@ -677,15 +878,15 @@ export function createDuelView(T, sprites = {}, audio) {
       if (fx && k - lastDust > 0.45) { lastDust = k; dustPuff(scene, me.g.position.clone().setY(0.35), 0.55, tween); }
     })]);
     // 起跳
-    audio?.sfx('sfx-duel-swing');
+    audio?.sfx('sfx-duel-swing', { pan: me.dir * -0.2 });
     // Exaggerated FC-style high leap: rocket high above the foe's head, hang briefly at the apex, then dive-cleave.
     // 诸葛亮's carriage only hops (leap sheet: a small bounce while the fan calls a wind blade down), user's call 2026-11-21.
-    const peak = me.meta?.weapon === 'fan' ? 0.35 : 1.9, xMid = lerp(xb, xc, 0.58), xHang = lerp(xb, xc, 0.78);
+    const peak = me.meta?.weapon === 'fan' ? 0.35 : 1.22, xMid = lerp(xb, xc, 0.58), xHang = lerp(xb, xc, 0.78);
     const upPose = hasPose(me, 'leap_up') ? 'leap_up' : 'allin_leap';
     const apexPose = hasPose(me, 'leap_apex') ? 'leap_apex' : 'allin_leap';
     const divePose = hasPose(me, 'leap_dive') ? 'leap_dive' : 'allin_smear';
     const camZoom = SHOT.pos.clone().lerp(SHOT.look, 0.06);
-    const camLookHigh = SHOT.look.clone().add(new THREE.Vector3(0, 0.55, 0));
+    const camLookHigh = SHOT.look.clone().add(new THREE.Vector3(0, 0.65, 0));
     moveCam(camZoom, camLookHigh, 240);
     show(me, upPose);
     await tween(240, (k) => {
@@ -711,7 +912,7 @@ export function createDuelView(T, sprites = {}, audio) {
     });
     lift(me, 0);
     // 接触: 104 lands on the blow, hit or miss (as in the original).
-    audio?.sfx(CONTACT.desperate);
+    audio?.sfx(CONTACT.desperate, { pan: me.dir * 0.25 });
     if (tier) {
       const slamPose = hasPose(me, 'leap_slam') ? 'leap_slam' : 'allin_impact';
       show(me, slamPose);
@@ -719,7 +920,13 @@ export function createDuelView(T, sprites = {}, audio) {
       if (tier === 'heavy') {
         freeze = ALLIN.stop; foe.trembleT = ALLIN.stop;
         if (fx && shakeLevel() > 0) silhouette = 1;
-        if (fx) { groundRing(scene, foe.g.position.clone().setY(0.75), '#ffd9a0', { r: 2.6, ms: 540 }, tween); dustPuff(scene, foe.g.position.clone().setY(0.4), 1.65, tween); }
+        if (fx) {
+          // fx.js ring() subtracts 0.7 from at.y, so 0.98 lands flush at y=0.28 above the y=0.25 stage floor (E-32).
+          groundRing(scene, foe.g.position.clone().setY(0.98), '#ffd9a0', { r: 2.6, ms: 540 }, tween);
+          // Dual smaller raised lateral dust puffs avoid the stage top flat-clipping a single oversized sphere (E-32).
+          dustPuff(scene, foe.g.position.clone().add(new THREE.Vector3(-0.48, 0.62, 0.16)), 0.75, tween);
+          dustPuff(scene, foe.g.position.clone().add(new THREE.Vector3(0.48, 0.66, 0.18)), 0.80, tween);
+        }
         slow(0.35, ALLIN.stop * 1000 + 300);
         foe.react = crush(foe);
       }
@@ -752,7 +959,7 @@ export function createDuelView(T, sprites = {}, audio) {
     if (R.meta) return ride(R, x, speed, gait, quiet);
     const x0 = R.g.position.x, d = Math.abs(x - x0);
     if (d < 0.01) return Promise.resolve();
-    if (!quiet) hoof();
+    if (!quiet) hoof(R.g.position.x);
     return tween((d / speed) * 1000, (k) => { R.g.position.x = lerp(x0, x, k); });
   }
   // Spark point between the two engaged riders for non-damaging blade clashes.
@@ -779,7 +986,7 @@ export function createDuelView(T, sprites = {}, audio) {
     for (let i = 0; i < 2; i++) {
       const mx0 = me.g.position.x, fx0 = foe.g.position.x;
       show(me, 'feint_ready'); await wait(65);
-      show(me, 'feint_jab'); audio?.sfx(CONTACT.feint);
+      show(me, 'feint_jab'); audio?.sfx(CONTACT.feint, { pan: me.dir * 0.22 });
       if (fx) sparkBurst(scene, clashPoint(me, foe, 'feint_jab'), 8, '#ffe6a8', tween);
       show(foe, i === 0 ? 'recoil_step' : 'feint_ready');
       await tween(100, (k) => {
@@ -793,7 +1000,7 @@ export function createDuelView(T, sprites = {}, audio) {
     show(me, 'feint_ready'); await wait(65);
     show(me, 'feint_jab');
     await tween(80, (k) => { me.g.position.x = lerp(mx0, strikeX, ease(k)); me.g.position.z = lerp(me.g.position.z, LANE, ease(k)); });
-    audio?.sfx(CONTACT.feint);
+    audio?.sfx(CONTACT.feint, { pan: me.dir * 0.25 });
     if (tier) {
       const stop = impact(me, foe, a, tier, ctx, 'feint_jab');
       if (stop) await wait(stop * 1000);
@@ -828,37 +1035,39 @@ export function createDuelView(T, sprites = {}, audio) {
     ]);
     me.loop = null;
     if (hasPose(me, 'spin_1')) {
-      // Three overhead weapon spins (97×3): 4-frame 360° loop per turn, steady mount, defender holds guard.
+      // Three overhead weapon spins (97×3): 4-frame 360° loop per turn while the defender holds a breathing guard.
       for (let i = 0; i < 3; i++) {
-        show(me, 'spin_1'); await wait(70);
-        show(me, 'spin_2'); audio?.sfx('sfx-duel-swing'); await wait(70);
+        show(me, 'spin_1'); show(foe, i === 1 ? 'idle_b' : 'feint_ready'); await wait(70);
+        show(me, 'spin_2'); audio?.sfx('sfx-duel-swing', { pan: me.dir * -0.2 }); await wait(70);
         show(me, 'spin_3'); await wait(70);
         show(me, 'spin_4'); await wait(70);
       }
-      show(me, 'spin_cleave'); await wait(95);
+      show(foe, 'feint_ready'); show(me, 'spin_cleave'); await wait(95);
     } else {
       for (let i = 0; i < 3; i++) {
-        show(me, 'windup'); await wait(95);
-        show(me, 'swing_mid'); audio?.sfx('sfx-duel-swing'); await wait(95);
+        show(me, 'windup'); show(foe, i === 1 ? 'idle_b' : 'feint_ready'); await wait(95);
+        show(me, 'swing_mid'); audio?.sfx('sfx-duel-swing', { pan: me.dir * -0.2 }); await wait(95);
         show(me, 'windup'); await wait(90);
       }
+      show(foe, 'feint_ready');
     }
-    // Decisive cleave (105): drive in from engageX to strikeX and reveal the outcome.
+    // Decisive cleave (105): drive in from engageX to strikeX with afterimage and hoof dust.
     const nearX = me.g.position.x;
     show(me, 'swing_mid');
+    if (fx) { ghost(me); dustPuff(scene, me.g.position.clone().setY(0.35), 0.55, tween); }
     await tween(Math.min(170, 115 * Math.max(1, Math.abs(strikeX - nearX) / 0.7)), (k) => {
       me.g.position.x = lerp(nearX, strikeX, ease(k));
       me.g.position.z = lerp(z0, LANE, ease(k));
       if (k >= 0.45 && me.frame !== 'swing_late') show(me, 'swing_late');
     });
-    show(me, 'strike'); audio?.sfx(CONTACT.attack);
+    show(me, 'strike'); audio?.sfx(CONTACT.attack, { pan: me.dir * 0.25 });
     if (a.hit) {
       const stop = impact(me, foe, a, a.dmg > 0 ? 'normal' : 'graze', ctx);
       if (stop) await wait(stop * 1000);
     } else {
       const xf = foe.g.position.x;
       foe.loop = null; show(foe, 'dodge'); popup(t('duel.miss'), head(foe), `${foe.look} miss`);
-      foe.react = tween(160, (k) => { foe.g.position.x = xf + dir * 0.7 * ease(k); });
+      foe.react = tween(160, (k) => { foe.g.position.x = xf + dir * 0.9 * ease(k); });
     }
     await wait(100); show(me, 'follow'); await wait(100); show(me, 'recover'); await wait(90);
     moveCam(SHOT.pos, SHOT.look, 380);
@@ -914,7 +1123,14 @@ export function createDuelView(T, sprites = {}, audio) {
   // The winner's ranks cheer; the loser's give back half a step.
   function cheer(W, L) {
     cheering = W.dir;
-    for (const m of cast) if (m.userData.side === L?.dir) { const x0 = m.position.x; tween(500, (k) => { m.position.x = x0 - m.userData.side * 0.5 * ease(k); }); }
+    for (const m of cast) if (m.userData.side === L?.dir) {
+      if (m.isInstancedMesh && m.userData.items) {
+        const items = m.userData.items, xs = items.map((it) => it.x);
+        tween(500, (k) => { const e = ease(k); for (let i = 0; i < items.length; i++) items[i].x = xs[i] - m.userData.side * 0.5 * e; });
+      } else {
+        const x0 = m.position.x; tween(500, (k) => { m.position.x = x0 - m.userData.side * 0.5 * ease(k); });
+      }
+    }
   }
   // Taken (被擒): two of the winner's men run out of his ranks and stand over the kneeling man, one on each side,
   // spears levelled (the remake's own staging, §2.3: the original shows nothing here). Their 白兵 strips.
@@ -925,8 +1141,8 @@ export function createDuelView(T, sprites = {}, audio) {
     const run = A.meta.clips.walk, lap = run.reduce((a, f) => a + f[1], 0) * 0.6; // the walk cycle, quickened to a jog
     const go = [-1, 1].map(async (s, i) => {
       const { body } = framePlane(A, unit), g = new THREE.Group();
-      const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.28, 16), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false }));
-      shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; shadow.scale.y = 0.45;
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), new THREE.MeshBasicMaterial({ map: softShadowTex, transparent: true, opacity: 0.65, depthWrite: false }));
+      shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; shadow.scale.set(0.32, 0.14, 1);
       g.add(body, shadow); scene.add(g); cast.push(g);
       const M = { g, body, cards: [], meta: A.meta, unit, face: 1 };
       // One on each side of him along the line, clear of his body and his weapon, a step nearer the camera.
@@ -974,7 +1190,7 @@ export function createDuelView(T, sprites = {}, audio) {
     // Drawn late and over the ground (onTop), so his sunk bottom rows still show; he writes his depth, so the
     // haze backdrop behind him does not paint over whatever of him rises above the ground's far edge.
     for (const b of [body, c.body]) { b.material.transparent = true; if (lying) onTop(b, 10); }
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.3, depthWrite: false }));
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), new THREE.MeshBasicMaterial({ map: softShadowTex, transparent: true, opacity: 0.65, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; shadow.scale.set(A.meta.cell[0] * u * 0.42, 0.32, 1);
     const man = { ...R, g: new THREE.Group(), body, cards: [c], shadow, loop: null, hold: 0, A };
     man.g.add(body, c.body, shadow); man.g.position.copy(R.g.position); scene.add(man.g);
@@ -1006,11 +1222,13 @@ export function createDuelView(T, sprites = {}, audio) {
     await wait(150);
     if (!captured) slow(0.3, 420); // the deathblow plays out slowly: the start of the throw
     const f = R.face, man = onFoot(R, true), u = man.unit, sx = R.g.position.x;
+    cast.push(man.g);
     man.g.position.y = 0.25 + 0.75; R.ring.visible = false;
     show(R, 'horse_rear'); show(man, 'man_fly');
     // Where the weapon comes to rest, from the DOWNED frame's bottom rows (its weapon) or before the kneeling man.
     const dn = !captured && frameBox(A, 'downed', A.meta.cell[1] - (A.meta.rest || 0));
     const wpn = looseWeapon(R, A), w0 = new THREE.Vector3(sx + f * 0.5, 0.25 + 1.55, R.g.position.z + 0.05);
+    cast.push(wpn.g);
     const wx = dn ? landX + f * (dn.cx - A.meta.anchor) * u : landX - f * 0.2, wz = R.g.position.z + (dn ? 0.2 : 0.55); // kneeling: laid on the ground before him
     const wy = dn ? 0.25 - (A.meta.rest || 0) * u + (A.meta.cell[1] - dn.cy) * u : 0.25 + wpn.half;
     wpn.g.position.copy(w0);
@@ -1039,9 +1257,8 @@ export function createDuelView(T, sprites = {}, audio) {
     man.face = -f; show(man, 'man_struggle'); man.face = f;
     await Promise.all([spin, wait(captured ? 420 : 480)]);
     if (captured) { show(man, 'man_kneel'); man.g.position.x += f * 0.15; }
-    else { show(man, 'downed'); scene.remove(wpn.g); }
+    else { show(man, 'downed'); scene.remove(wpn.g); const wi = cast.indexOf(wpn.g); if (wi >= 0) cast.splice(wi, 1); }
     if (fx) dustPuff(scene, man.g.position.clone().setY(0.35), 0.7, tween);
-    cast.push(man.g); if (captured) cast.push(wpn.g);
     await bolt;
     await wait(250);
     return captured ? man : null;
@@ -1053,8 +1270,8 @@ export function createDuelView(T, sprites = {}, audio) {
     if (R.meta) {
       const A = R.strip;
       const { body } = framePlane(A), man = { ...R, g: new THREE.Group(), body, cards: [], loop: null };
-      const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.3, depthWrite: false }));
-      shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; shadow.scale.set(A.meta.cell[0] * unitOf(A.meta) * 0.42, 0.32, 1);
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), new THREE.MeshBasicMaterial({ map: softShadowTex, transparent: true, opacity: 0.72, depthWrite: false }));
+      shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; shadow.scale.set(A.meta.cell[0] * unitOf(A.meta) * 0.48, 0.34, 1);
       body.position.y -= (A.meta.rest || 0) * unitOf(A.meta);
       onTop(body, 10);
       man.g.add(body, shadow); man.g.position.copy(R.g.position); man.g.position.x -= R.face * 0.5; scene.add(man.g);
@@ -1116,6 +1333,7 @@ export function createDuelView(T, sprites = {}, audio) {
       const now = performance.now(), real = Math.min(0.25, lastNow ? (now - lastNow) / 1000 : dt); lastNow = now;
       for (const R of riders) if (R.jit) { R.g.position.x -= R.jit; R.jit = 0; } // last frame's tremble, before the tweens move him
       const pdt = tick(real);
+      simTime += pdt;
       // A 舍身's struck rider trembles a pixel each way through the stop.
       for (const R of riders) if (R.trembleT > 0) { R.trembleT -= real; if (R.trembleT > 0) { R.jit = (Math.floor(now / 33) % 2 ? 1 : -1) * R.unit; R.g.position.x += R.jit; } }
       shake *= Math.pow(0.002, dt);
@@ -1130,15 +1348,38 @@ export function createDuelView(T, sprites = {}, audio) {
         }
       }
       if (silhouette > 0) silhouette--;
-      // The ranks breathe; once the duel is won the winner's men cheer, jumping higher and faster.
-      for (const m of cast) if (m.userData.phase != null) { const up = m.userData.side === cheering; m.position.y = m.userData.y0 + Math.abs(Math.sin(time * (up ? 11 : 7) + m.userData.phase)) * (up ? 0.16 : 0.06); }
-    for (const m of crew) m.position.y = m.userData.y0 + Math.abs(Math.sin(time * 5 + m.userData.phase)) * 0.05;
-    // Banners ripple from the pole outwards.
+      // The ranks breathe; once the duel is won the winner's men cheer, jumping higher and faster (simTime freezes on hit-stop, E-27).
+      _instQ.identity();
+      for (const m of cast) {
+        if (m.isInstancedMesh && m.userData.items) {
+          const up = m.userData.side === cheering, items = m.userData.items;
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i], y = it.y0 + Math.abs(Math.sin(simTime * (up ? 11 : 7) + it.phase)) * (up ? 0.16 : 0.06);
+            _instM4.compose(_instP.set(it.x, y, it.z), _instQ, _instS.set(it.flip, 1, 1));
+            m.setMatrixAt(i, _instM4);
+          }
+          m.instanceMatrix.needsUpdate = true;
+        } else if (m.userData.phase != null) {
+          const up = m.userData.side === cheering; m.position.y = m.userData.y0 + Math.abs(Math.sin(simTime * (up ? 11 : 7) + m.userData.phase)) * (up ? 0.16 : 0.06);
+        }
+      }
+    for (const m of crew) {
+      if (m.isInstancedMesh && m.userData.items) {
+        const items = m.userData.items;
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i], y = it.y0 + Math.abs(Math.sin(simTime * 5 + it.phase)) * 0.05;
+          _instM4.compose(_instP.set(it.x, y, it.z), _instQ, _instS.set(it.flip, 1, 1));
+          m.setMatrixAt(i, _instM4);
+        }
+        m.instanceMatrix.needsUpdate = true;
+      } else m.position.y = m.userData.y0 + Math.abs(Math.sin(simTime * 5 + m.userData.phase)) * 0.05;
+    }
+    // Banners ripple from the pole outwards (simTime freezes on hit-stop, E-27).
     for (const f of flags) {
       const p = f.geometry.attributes.position, b = f.userData.base;
       for (let i = 0; i < p.count; i++) {
-        const x = b[i * 3], w = Math.sin(time * 4 - x * 9 + f.position.x);
-        p.array[i * 3] = x * (0.92 + 0.08 * Math.cos(time * 4 - x * 9 + f.position.x)); p.array[i * 3 + 1] = b[i * 3 + 1] + w * 0.07 * x * 2; p.array[i * 3 + 2] = b[i * 3 + 2] + w * 0.1 * x;
+        const x = b[i * 3], w = Math.sin(simTime * 4 - x * 9 + f.position.x);
+        p.array[i * 3] = x * (0.92 + 0.08 * Math.cos(simTime * 4 - x * 9 + f.position.x)); p.array[i * 3 + 1] = b[i * 3 + 1] + w * 0.07 * x * 2; p.array[i * 3 + 2] = b[i * 3 + 2] + w * 0.1 * x;
       }
       p.needsUpdate = true;
     }
@@ -1155,7 +1396,9 @@ export function createDuelView(T, sprites = {}, audio) {
         vignette.position.copy(camera.position).addScaledVector(camera.getWorldDirection(shakeV.clone()), d); vignette.quaternion.copy(camera.quaternion); vignette.scale.set(h * camera.aspect, h, 1);
       }
       vignette.visible = vignette.material.opacity > 0;
-      sky.update(time); shafts.update(time); env.update(pdt, time, cam.look, 14); T.water.offset.x = time * 0.05;
+      sky.update(simTime); shafts.update(simTime); env.update(pdt, simTime, cam.look, 14);
+      T.water.offset.x = simTime * 0.05;
+      if (waterMap) waterMap.offset.x = simTime * 0.04;
     },
     focusPoint() { return cam.look; },
     // Tighter DoF reserved for 舍身, reset cleanly on abort().
@@ -1168,12 +1411,12 @@ export function createDuelView(T, sprites = {}, audio) {
       const gone = [set, ...cast, ...riders.map((R) => R.g)];
       for (const m of cast) scene.remove(m);
       for (const R of riders) scene.remove(R.g);
-      buildSet(battle.terrain, siegeOf && looks.a === siegeOf.look ? 1 : -1);
+      await buildSet(battle.terrain, siegeOf && looks.a === siegeOf.look ? 1 : -1);
       const n = (s) => Math.max(3, Math.min(27, Math.ceil(battle.fielded(s) / 40)));
       const RA = rider(battle.side.a.id, looks.a, 1, battle.side.a.o?.weapon), RD = rider(battle.side.d.id, looks.d, -1, battle.side.d.o?.weapon);
       riders = [RA, RD];
       cast = [...rank(looks.a, n('a'), 1), ...rank(looks.d, n('d'), -1)];
-      release(gone, scene, Object.values(T)); // the last duel's set, riders and ranks
+      release(gone, scene, [...Object.values(T), softShadowTex, ...(mistTexCache ? [mistTexCache] : [])]); // the last duel's set, riders and ranks
       performance.measure('duel:build', { start: T0 });
       await warm?.();
       // Stand-off distance: a mid-range riding gap, so both generals meet mid-field.
@@ -1223,6 +1466,12 @@ export function createDuelView(T, sprites = {}, audio) {
     // Where a rider stands and what he shows, with the camera's kick (capture and review tools).
     probe(id) { const R = byId(id); return R ? { x: R.g.position.x, y: R.g.position.y, frame: R.frame, kick: kickX, camX: camera.position.x } : null; },
     setFx(on) { fx = on; },
+    dispose() {
+      abort();
+      scene.traverse((o) => { if (o.isCSS2DObject) o.element?.remove(); o.shadow?.dispose(); });
+      release([set, ...cast, ...riders.map((R) => R.g), vignette, _warmPts, _warmRing, _warmAddMesh, _warmAddPts, _warmSprite], scene, [...Object.values(T), glowTex, softShadowTex, ...(mistTexCache ? [mistTexCache] : [])]);
+      if (scene.background?.isTexture) scene.background.dispose();
+    },
   };
 }
 

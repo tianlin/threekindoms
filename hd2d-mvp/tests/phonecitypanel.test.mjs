@@ -81,7 +81,7 @@ test('the phone city panel tucks away to a tab and comes back in two taps', asyn
 // 2026-11-28: the list below the numbers scrolled them away, and showed two or three officers at a time). The narrowest
 // screen keeps the two columns (one column left no room for an officer under the numbers at 568×320). A left inset (the B站 App's,
 // or a notch: ?safe=) narrows the officers' column as a narrower window does: at 667×360 with 44 px their figures were cut off at
-// its edge until the two-to-a-line layout followed the margins (body.city-narrow, src/phone.js; 2026-11-29).
+// its edge (2026-11-29). The figures break by their own width since D222 (ui.css .off; tests/citytext.test.mjs sweeps text sizes).
 for (const [w, h, two, safe] of [[800, 360, true], [667, 360, true], [667, 360, true, '44,0,0,12'], [568, 320, true]]) test(`the open phone city panel scrolls only its officers (${w}×${h}${safe ? `, inset ${safe}` : ''})`, async () => {
   const game = await startGame({ width: w, height: h });
   try {
@@ -101,8 +101,8 @@ for (const [w, h, two, safe] of [[800, 360, true], [667, 360, true], [667, 360, 
       const rr = r(roster), seen = rows.filter((o) => { const b = o.getBoundingClientRect(); return b.top >= rr.top - 1 && b.bottom <= rr.bottom + 1; }).length;
       const dock = document.querySelector('.dock .tabs'), end = [...document.querySelectorAll('.endturn')].find((e) => e.getClientRects().length);
       const cut = rows.filter((o) => [...o.querySelectorAll('.sub, .tr')].some((e) => e.getBoundingClientRect().right > rr.right + 1)).length;
-      const cells = [...rows[0].querySelectorAll('.sub > span')].map((e) => { const b = e.getBoundingClientRect(); return { cls: e.className, top: Math.round(b.top), left: Math.round(b.left) }; });
-      return { end: end && r(end), cut, panel: r(p), stats: r(p.querySelector('.stats')), roster: rr, rows: rows.length, seen, dock: dock && r(dock), vh: innerHeight, panelScrolls: p.scrollHeight > p.clientHeight + 1, narrow: document.body.classList.contains('city-narrow'), cells };
+      const cells = [...rows[0].querySelectorAll('.sub .pair > span')].map((e) => { const b = e.getBoundingClientRect(); return { cls: e.className, top: Math.round(b.top), left: Math.round(b.left) }; });
+      return { end: end && r(end), cut, panel: r(p), stats: r(p.querySelector('.stats')), roster: rr, rows: rows.length, seen, dock: dock && r(dock), vh: innerHeight, panelScrolls: p.scrollHeight > p.clientHeight + 1, narrow: cells[2].top > cells[0].top + 2, cells };
     });
     const before = await read();
     assert.equal(before.rows, 10);
@@ -110,6 +110,7 @@ for (const [w, h, two, safe] of [[800, 360, true], [667, 360, true], [667, 360, 
     assert.ok(!before.end || before.panel.right <= before.end.left || before.panel.bottom <= before.end.top, `结束本月行动 stays clear: ${JSON.stringify(before)}`);
     assert.equal(before.cut, 0, 'no officer row is cut off at the column\'s edge');
     const [war, int, virtue, loyalty, lv, exp] = before.cells;
+    assert.equal(before.narrow, w < 654 || !!safe, 'two to a line only where four do not fit');
     const sameRow = (a, b) => Math.abs(a.top - b.top) <= 2;
     assert.ok(sameRow(war, int) && sameRow(virtue, loyalty) && sameRow(lv, exp), `each pair stays together: ${JSON.stringify(before.cells)}`);
     if (before.narrow) assert.ok(lv.top > virtue.top && Math.abs(lv.left - war.left) <= 2 && exp.left > lv.left, `narrow roster: 武 智 / 德 忠 / 等级 经验: ${JSON.stringify(before.cells)}`);

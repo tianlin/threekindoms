@@ -65,7 +65,11 @@ export function syncHas() {
   if (ro) for (const el of document.querySelectorAll('.unitpanel .info, .ctl-fig')) if (!sized.has(el)) { sized.add(el); ro.observe(el); }
 }
 
+const PURE_LABEL = (n) => n?.nodeType === 1 && (n.classList.contains('tag') || n.classList.contains('ctag') || n.classList.contains('cwrap') || n.classList.contains('dmg'));
 if (globalThis.document?.body && typeof MutationObserver === 'function') {
-  new MutationObserver(syncHas).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'open', 'role'] });
+  new MutationObserver((records) => {
+    if (records.length && records.every((r) => r.type === 'attributes' && PURE_LABEL(r.target))) return;
+    syncHas();
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'open', 'role'] });
   syncHas();
 }

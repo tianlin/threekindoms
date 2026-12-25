@@ -9,6 +9,7 @@ import { createWeather } from './weather.js';
 // keep a lit and a shaded side (1.15 / 1.6 until 2026-11-13 flattened them).
 const SAND_KEY = 1.4, SAND_FILL = 1.2;
 const TABLE_TINT = SEASON_TABLE.map((c) => new THREE.Color(c));
+const _tmpBack = new THREE.Color();
 
 export function createStrategySky({ scene, sand, onSeason }) {
   // The month (seasons.js) sets the light, the fog, the sky and the weather; 0.1.1 playtesters asked for
@@ -49,7 +50,7 @@ export function createStrategySky({ scene, sand, onSeason }) {
     const lu = world?.lightUniforms;
     if (lu) {
       lu.uSun.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI);
-      lu.uSky.value.copy(hemi.color).multiplyScalar(hemi.intensity / Math.PI).add(new THREE.Color().copy(back.color).multiplyScalar(back.intensity * 0.5 / Math.PI));
+      lu.uSky.value.copy(hemi.color).multiplyScalar(hemi.intensity / Math.PI).add(_tmpBack.copy(back.color).multiplyScalar(back.intensity * 0.5 / Math.PI));
     }
   };
   function addClouds(camera) {
@@ -93,7 +94,7 @@ export function createStrategySky({ scene, sand, onSeason }) {
     // Foreground wisps: bottom corners of the frame, drifting slowly; only at a low tilt.
     // At 2 units in front of the lens the frame's half height is hh and its half width ww.
     const hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2, ww = hh * camera.aspect;
-    nearMat.opacity = 0.26 * Math.max(0, (low - 0.25) / 0.75);
+    nearMat.opacity = 0.12 * Math.max(0, (low - 0.3) / 0.7);
     for (const p of wisps) {
       const { side, y, phase, w } = p.userData;
       p.visible = nearMat.opacity > 0.01;

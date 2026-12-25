@@ -3,7 +3,7 @@
 // The view is built by the modules under src/war/ (docs/战场3D拆分实施计划_2026-11-13.md), each from the shared object wv, in
 // this order: what a module destructures from wv at build time was made by one before it and is never reassigned.
 import * as THREE from 'three';
-import { release } from './fx.js';
+import { release, cancelStrategyFx } from './fx.js';
 import { flatten } from './warmap2d.js';
 import { updateSpriteLight } from './sprite3d.js';
 import { makeBoard } from './war/board.js';
@@ -37,6 +37,7 @@ export function createWarView(ctx, field) {
   setTimeout(wv.loop, 400);
 
   let time = 0;
+  const cutoutTargets = [];
   const api = {
     scene: wv.scene, camera: wv.camera, finished: wv.finished, field,
     update(dt) {
@@ -61,7 +62,11 @@ export function createWarView(ctx, field) {
       if (!wv.flat) { wv.fadeUnits(dt); if (wv.terrainOn) wv.groundTags(); }
       // Set pieces in front of each general open up over his figure.
       wv.camera.updateMatrixWorld();
-      wv.cutout(wv.camera, [...wv.views.values()].filter((v) => !wv.view.tactical && !v.fading && v.g.parent).map((v) => (v.body.updateWorldMatrix(true, false), v.body)));
+      cutoutTargets.length = 0;
+      if (!wv.view.tactical) {
+        for (const v of wv.views.values()) if (!v.fading && v.g.parent) { v.body.updateWorldMatrix(true, false); cutoutTargets.push(v.body); }
+      }
+      wv.cutout(wv.camera, cutoutTargets);
       wv.waterTex.offset.set(time * 0.03, Math.sin(time * 0.5) * 0.02); wv.dressing.update(time);
       // The enemy's threat (第 3 期): while the view is on, what field.threat forecasts, for the enemy under the pointer alone when there is one.
       if (wv.threatOn && wv.human && !field.over) {
@@ -72,7 +77,7 @@ export function createWarView(ctx, field) {
       for (const [i, l] of wv.torches.entries()) l.intensity = 1.5 + Math.sin(time * 13 + i * 2) * 0.25 + Math.sin(time * 7.3 + i) * 0.18;
       // Pulled back, the haze starts behind the board; at 全景 it also closes in before the rim of the country round it (14 cells out; three.js fogs by view depth, so the off-axis rim sits nearer than it looks),
       // so the far corner of the screen dissolves into haze instead of showing the slab's edge against the sky.
-      if (wv.scene.fog) { const whole = wv.view.zoom === 'whole' && !wv.view.tactical; wv.scene.fog.near = whole ? wv.view.dist * 1.15 : Math.max(48, wv.view.dist * 1.1); wv.scene.fog.far = whole ? wv.view.dist * 1.55 : wv.scene.fog.near + 52; }
+      if (wv.scene.fog) { const whole = wv.view.zoom === 'whole' && !wv.view.tactical && wv.view.dist > 18; wv.scene.fog.near = whole ? wv.view.dist * 1.15 : Math.max(48, wv.view.dist * 1.1); wv.scene.fog.far = whole ? wv.view.dist * 1.55 : wv.scene.fog.near + 52; }
       { // the focus point: the view's centre leaning toward the selected unit (or the hovered cell), eased, but snapped on a start, a step, Tab or a jump
         const want = wv.focusWant.copy(wv.view.target), k = wv.view.zoom === 'whole' ? 0.15 : wv.view.zoom === 'far' ? 0.35 : 0.9, pick = wv.st.sel && !wv.st.sel.gone ? [wv.st.sel.x, wv.st.sel.y] : wv.st.hoverCell ? [wv.st.hoverCell.x, wv.st.hoverCell.y] : null;
         if (pick) want.lerp(wv.focusPick.set(wv.wx(pick[0]), wv.topY(pick[0], pick[1]), wv.wz(pick[1])), wv.st.sel && !wv.st.sel.gone ? k : k * 0.7);
@@ -92,6 +97,7 @@ export function createWarView(ctx, field) {
     // and the labels' elements; the view is dropped after it. Without this each war left ~260 geometries and ~15
     // textures (with the sky and the sun's shadow map) on the GPU for the rest of the session.
     dispose() {
+      cancelStrategyFx();
       wv.disposeUnits();
       wv.disposeBoard();
       release([wv.scene], null, Object.values(ctx.T ?? {}));
@@ -104,7 +110,7 @@ export function createWarView(ctx, field) {
       on = !!on; if (on === wv.terrainOn) return;
       wv.terrainOn = on; wv.tagsShown();
       for (const v of wv.views.values()) if (!v.fading) v.xray.visible = !on;
-      if (on) wv.groundTags(); else { for (const o of wv.gtags.values()) wv.scene.remove(o); wv.gtags.clear(); }
+      if (on) wv.groundTags(); else { for (const o of wv.gtags.values()) { o.element?.remove(); wv.scene.remove(o); } wv.gtags.clear(); }
     },
     // The enemy's threat range (R held, or the 威胁 button): see update above and src/war/overlay.js setThreat.
     setThreatView(on) { wv.threatOn = !!on; },

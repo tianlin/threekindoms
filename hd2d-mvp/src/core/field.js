@@ -29,17 +29,21 @@ export const STRATS = [
 export const STRAT_INFO = STRAT_KEYS.map((k) => ({ get does() { return t(`field.does_${k}`); }, get where() { return t(`field.where_${k}`); } }));
 // The condition on the target alone, for the two whose `where` starts with one on the caster (whyNot names only the target's).
 const TARGET_WHERE = { 9: 'field.target_rockfall', 13: 'field.target_repeater' };
-const SPECIAL = [ // unlock by level for named strategists (6.3 §1)
+// Named strategists: how many 计略, from 0, a level opens (6.3 §1). The one list for the player and the AI: the original keeps the
+// same 21 names in the same order twice (file 0x133E8 and 0x10C75) with the same steps, and a second copy here had 马良 out of place (D221).
+const SPECIAL = [
   [[161, 99, 167, 22, 196, 219, 234, 107, 206, 235, 183], [[4, 12]]],
   [[24, 55, 112, 213, 110, 103], [[4, 12], [5, 14]]],
   [[197, 86, 93], [[4, 12], [5, 14], [6, 15]]],
   [[109], [[4, 12], [5, 14], [6, 15], [7, 16]]],
 ];
-// AI special-strategy users (file 0x10C75, 21 strategists; later entries unlock more).
-const AI_SPECIAL = [161, 99, 167, 22, 196, 219, 234, 107, 206, 235, 24, 55, 112, 213, 110, 103, 197, 86, 93, 109, 183];
+function specialCount(id, level) { // 0: not a named strategist, or below the first level
+  let n = 0;
+  for (const [ids, steps] of SPECIAL) if (ids.includes(id)) for (const [lv, k] of steps) if (level >= lv) n = k;
+  return n;
+}
 export function stratCount(id, o) {
-  for (const [ids, steps] of SPECIAL) if (ids.includes(id)) { let n = 0; for (const [lv, k] of steps) if (o.level >= lv) n = k; if (n) return n; }
-  return o.int < 40 ? 2 : o.int < 60 ? 4 : o.int < 75 ? 6 : o.int < 85 ? 8 : 10;
+  return specialCount(id, o.level) || (o.int < 40 ? 2 : o.int < 60 ? 4 : o.int < 75 ? 6 : o.int < 85 ? 8 : 10);
 }
 const ARMY_IDX = { plain: 0, mountain: 1, water: 2 };
 
@@ -619,9 +623,9 @@ export class Field {
     const o = this.O(u.id), s = u.side, foe = s === 'att' ? 'def' : 'att';
     let order;
     if (special) {
-      const k = AI_SPECIAL.indexOf(u.id);
-      if (k < 0 || o.int < 92 || o.level < 4) return null;
-      order = [10, 11].concat(o.level >= 5 && k >= 10 ? [12, 13] : [], o.level >= 6 && k >= 16 ? [14] : [], o.level >= 7 && u.id === 109 ? [15] : []);
+      const n = o.int < 92 ? 0 : specialCount(u.id, o.level); // the AI alone asks for 知力 92
+      if (!n) return null;
+      order = [10, 11, 12, 13, 14, 15].filter((x) => x < n);
     } else {
       const n = o.int < 40 ? 2 : o.int < 60 ? 4 : o.int < 75 ? 6 : o.int < 85 ? 8 : 10;
       order = [6, 5, 8, 9, 7, 'rnd', 4, 0].filter((x) => x === 'rnd' || x < n);

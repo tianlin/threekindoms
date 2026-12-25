@@ -1458,7 +1458,7 @@ test('a tag that was bumped aside or up goes back to its own place over the head
   const shape = () => p.evaluate(() => {
     const on = (e) => { const b = e.getBoundingClientRect(); return b.right > 0 && b.left < innerWidth && b.bottom > 0 && b.top < innerHeight; };
     const signs = [...document.querySelectorAll('.vtag')].map((e) => e.getBoundingClientRect());
-    return [...document.querySelectorAll('.tag')].filter((e) => getComputedStyle(e).display !== 'none' && on(e)).map((e) => ({ held: (() => { const b = e.getBoundingClientRect(), x = b.left - parseInt(e.style.marginLeft || '0'), y = b.top - parseInt(e.style.marginTop || '0'); return signs.some((s) => x < s.right + 2 && x + b.width > s.left - 2 && y < s.bottom + 1 && y + b.height > s.top - 1); })(), name: e.querySelector('b').textContent, dot: e.classList.contains('dot'), ml: parseInt(e.style.marginLeft || '0'), mt: parseInt(e.style.marginTop || '0'), leader: getComputedStyle(e.querySelector('s')).display !== 'none' }));
+    return [...document.querySelectorAll('.tag')].filter((e) => getComputedStyle(e).display !== 'none' && on(e)).map((e) => ({ held: (() => { const b = e.getBoundingClientRect(), x = b.left - parseInt(e.style.marginLeft || '0'), y = b.top - parseInt(e.style.marginTop || '0'); return x < 2 || x + b.width > innerWidth - 2 || signs.some((s) => x < s.right + 2 && x + b.width > s.left - 2 && y < s.bottom + 1 && y + b.height > s.top - 1); })(), name: e.querySelector('b').textContent, dot: e.classList.contains('dot'), ml: parseInt(e.style.marginLeft || '0'), mt: parseInt(e.style.marginTop || '0'), leader: getComputedStyle(e.querySelector('s')).display !== 'none' }));
   });
   try {
     await p.evaluate(() => { const w = window.__game.war, f = w.field; w.cancel(); w.cancel(); f.alive.slice(0, 6).forEach((u, i) => window.__put(u, 14 + (i % 3), 8 + ((i / 3) | 0))); w.frame(15, 8, 32); });
@@ -1570,10 +1570,10 @@ test('the lens: PROFILES.war and one tilt-shift per zoom step, none looking stra
     for (let i = 0; i < 3; i++) { w.zoom(-150); await new Promise((r) => setTimeout(r, 1300)); out.steps[w.viewState().zoom] = w.dof(); }
     return out;
   });
-  assert.deepEqual(r.war.bloom, [0.32, 0.5, 0.86]); assert.equal(r.war.warmth, 0.03); assert.equal(r.war.vignette, 0.8); assert.equal(r.war.grain, 0.004);
+  assert.deepEqual(r.war.bloom, [0.3, 0.48, 0.88]); assert.equal(r.war.warmth, 0.025); assert.equal(r.war.vignette, 0.74); assert.equal(r.war.grain, 0.004);
   const L = (k, keys) => keys.map((n) => r.steps[k]?.[n]);
-  assert.deepEqual(L('whole', ['dof', 'band', 'far', 'near']), [1.0, 0.12, 1.2, 1], '全景 the softest');
-  assert.deepEqual(L('far', ['dof', 'band', 'far', 'near']), [1.2, 0.09, 1.3, 1]);
+  assert.deepEqual(L('whole', ['dof', 'band', 'far', 'near']), [1.0, 0.12, 1.15, 0.9], '全景 the softest');
+  assert.deepEqual(L('far', ['dof', 'band', 'far', 'near']), [1.15, 0.1, 1.2, 0.9]);
   // mid and near: ~2 cells of depth sharp either side of the focus in world units, near-side weight at most 0.8, max blur about HEAD's (~5 px)
   assert.deepEqual(L('mid', ['dof', 'bandWorld', 'far', 'near']), [1.4, 2.2, 1.4, 0.8]); assert.deepEqual(L('near', ['dof', 'bandWorld', 'far', 'near']), [1.4, 2.2, 1.5, 0.8]);
   for (const k of ['whole', 'far', 'mid', 'near']) assert.equal(r.steps[k].strength, r.steps[k].dof, 'the post pass reads strength');

@@ -565,7 +565,7 @@ export function dressBoard(scene, s, seed = 7, { calm = false, painted = false }
   const flags = fort.flags;
 
   return {
-    billboards, lights: fort.lights, labels,
+    billboards, lights: fort.lights, labels, flags,
     update(t) { labels.forEach((l) => l.tick?.(t)); flags.forEach((f, i) => { const p = f.geometry.attributes.position; for (let k = 0; k < p.count; k++) { const x = p.getX(k); p.setZ(k, Math.sin(t * 3 + x * 14 + i) * 0.03 * x / 0.22); } p.needsUpdate = true; }); },
   };
 }

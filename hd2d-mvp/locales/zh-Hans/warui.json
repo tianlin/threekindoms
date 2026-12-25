@@ -168,6 +168,6 @@
  "warui.retreat_note": "{city}相邻的己方城或空城",
  "warui.vs_melee": "白兵",
  "warui.vs_duel": "单挑",
- "warui.side_me": "{name}({role})机动力",
- "warui.side_foe": "{name}机动力"
+ "warui.side_me": "{name}({role}) 机动力",
+ "warui.side_foe": "{name} 机动力"
 }

@@ -89,7 +89,7 @@ export const MAT = {
   ridge: new THREE.MeshStandardMaterial({ color: '#23272e', roughness: 0.9 }),
   red: new THREE.MeshStandardMaterial({ color: '#8a2a1e', roughness: 0.9 }),
   gate: new THREE.MeshStandardMaterial({ color: '#2a1a12', roughness: 1 }),
-  lantern: new THREE.MeshStandardMaterial({ color: '#c0402a', emissive: '#ff6a30', emissiveIntensity: 1.6 }),
+  lantern: new THREE.MeshStandardMaterial({ color: '#c0402a', emissive: '#ff6a30', emissiveIntensity: 0.95 }),
   wood: new THREE.MeshStandardMaterial({ color: '#4a3424', roughness: 1 }),
   hay: new THREE.MeshStandardMaterial({ color: '#a8843f', roughness: 1, flatShading: true }),
   crate: new THREE.MeshStandardMaterial({ color: '#6e5032', roughness: 1 }),
@@ -171,12 +171,12 @@ export function buildFortress(scene, c, color = '#5a5a66', { roofMat = null, lig
   piece(gt, new THREE.BoxGeometry(0.2, 0.1, 0.09), MAT.hall, 0, WH + 0.09, 0);
   roof(gt, 0.17, 0.1, 0.08, WH + 0.14, roofM, { ridgeMat: gold });
   for (const sx of [-1, 1]) { const l = piece(gt, new THREE.BoxGeometry(0.025, 0.035, 0.025), MAT.lantern, sx * 0.07, WH + 0.13, 0.075); l.castShadow = false; }
-  // Keep: a tall stone podium, then three red-columned storeys stepping in, each under its own curved roof,
-  // with lanterns hung at the eave corners of the lower two.
-  const hall = new THREE.Group(); hall.position.set(0, 0, -0.22); g.add(hall);
-  piece(hall, new THREE.BoxGeometry(0.52, 0.14, 0.27), MAT.stone, 0, 0.07, 0);
-  const storeys = [[0.42, 0.17, 0.19, 0.3, 0.17, 0.09], [0.32, 0.14, 0.15, 0.24, 0.13, 0.09], [0.22, 0.12, 0.11, 0.17, 0.1, 0.11]];
-  let y = 0.14;
+  // Keep: flush against the north rampart with slim Z-depth so the centered mounted defender stands in an open
+  // stone courtyard rather than clipping through the three-storey eaves (V-06).
+  const hall = new THREE.Group(); hall.position.set(0, 0, -0.35); g.add(hall);
+  piece(hall, new THREE.BoxGeometry(0.56, 0.13, 0.18), MAT.stone, 0, 0.065, 0);
+  const storeys = [[0.46, 0.15, 0.14, 0.30, 0.12, 0.08], [0.35, 0.13, 0.11, 0.24, 0.095, 0.08], [0.24, 0.11, 0.085, 0.17, 0.075, 0.09]];
+  let y = 0.13;
   storeys.forEach(([w, h, d, ax, az, rh], k) => {
     piece(hall, new THREE.BoxGeometry(w, h, d), MAT.hall, 0, y + h / 2, 0);
     roof(hall, ax, az, rh, y + h, roofM, { ridgeMat: k === 2 ? gold : MAT.ridge, lift: 0.3 });
@@ -201,7 +201,7 @@ export function buildFortress(scene, c, color = '#5a5a66', { roofMat = null, lig
   const lights = [];
   if (!withLights) return { lights, flags, group: g };
   // Kept low and in front of the buildings, so they light walls and ground rather than flare on the roofs.
-  for (const [x, y, z] of [[0, 0.2, E + 0.3], [0, 0.12, 0.08]]) { const l = new THREE.PointLight('#ff9a48', 1.1, 1.8, 1.8); l.position.set(c.x + x * Math.cos(facing) + z * Math.sin(facing), c.h + y, c.z - x * Math.sin(facing) + z * Math.cos(facing)); scene.add(l); lights.push(l); }
+  for (const [x, y, z] of [[0, 0.2, E + 0.3], [0, 0.12, 0.08]]) { const l = new THREE.PointLight('#ff9a48', 0.42, 1.3, 2.2); l.position.set(c.x + x * Math.cos(facing) + z * Math.sin(facing), c.h + y, c.z - x * Math.sin(facing) + z * Math.cos(facing)); scene.add(l); lights.push(l); }
   return { lights, flags, group: g };
 }
 
@@ -422,9 +422,10 @@ export function buildVillage(scene, c, seed, kind) {
 }
 // A lone farmhouse on the castle's outskirts.
 export function buildCottage(scene, c, seed) {
-  const r = rng(seed), g = new THREE.Group(); g.position.set(c.x, c.h, c.z); g.rotation.y = r() * Math.PI * 2; scene.add(g);
+  const r = rng(seed), g = new THREE.Group(); g.position.set(c.x, c.h, c.z); g.rotation.y = r() * Math.PI * 2;
+  const sc = 0.88 + r() * 0.2; g.scale.set(sc, 0.92 + r() * 0.16, sc); scene.add(g);
   piece(g, new THREE.BoxGeometry(0.34, 0.17, 0.2), MAT.house, 0, 0.085, 0);
-  roof(g, 0.22, 0.14, 0.12, 0.17, r() < 0.6 ? MAT.thatch : MAT.roofGrey, { ridge: 0.5, lift: 0.1 });
+  roof(g, 0.22, 0.14, 0.12, 0.17, r() < 0.55 ? MAT.thatch : MAT.roofGrey, { ridge: 0.5, lift: 0.1 });
 }
 
 // ---------- Strategy-map towns ----------

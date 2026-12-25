@@ -70,8 +70,8 @@ export function createWarNav(war, host) {
     if (!c) {
       c = Object.assign(document.createElement('button'), { type: 'button', className: `waredge ${ours(u) ? 'ours' : 'theirs'}` });
       const mark = nameMark(name(u.id));
-      c.innerHTML = `<i></i><b>${u.commander ? '★' : ''}${mark}</b>`; c.title = name(u.id);
-      if ([...mark].length > 1) c.style.fontSize = u.commander ? '10px' : '13px'; // two initials (English) in the 30px disc
+      c.innerHTML = `<i></i><b>${mark}</b>${u.commander ? '<sup class="wr-star">★</sup>' : ''}`; c.title = name(u.id);
+      if ([...mark].length > 1) c.style.fontSize = '12px'; // two initials (English) in the 30px disc
       c.onclick = () => war.centreOn?.(u.x, u.y);
       edges.append(c); chips.set(u, c);
     }
@@ -81,8 +81,12 @@ export function createWarNav(war, host) {
   function measure() {
     const bar = document.querySelector('.warbar'), lows = [...document.querySelectorAll('.unitpanel:not(.compare), .wardock')].filter((e) => e.offsetParent);
     const roster = document.querySelector('.warroster:not([hidden])');
+    const log = document.querySelector('.logbox');
     const left = roster?.offsetParent && roster.getBoundingClientRect().width ? Math.round(roster.getBoundingClientRect().right + 10) : 12;
-    band = { top: (bar?.offsetParent ? bar.getBoundingClientRect().bottom : 40) + 10, bottom: (lows.length ? innerHeight - Math.min(...lows.map((e) => e.getBoundingClientRect().top)) : 0) + 10, left, right: 12 };
+    const topBarBottom = (bar?.offsetParent ? bar.getBoundingClientRect().bottom : 40) + 10;
+    const logBottom = log?.offsetParent && log.getBoundingClientRect().width ? Math.round(log.getBoundingClientRect().bottom + 10) : 0;
+    const mini = box?.offsetParent && open ? box.getBoundingClientRect() : null;
+    band = { top: topBarBottom, bottom: (lows.length ? innerHeight - Math.min(...lows.map((e) => e.getBoundingClientRect().top)) : 0) + 26, left, right: 12, logBottom, logLeft: log?.offsetParent ? Math.round(log.getBoundingClientRect().left - 10) : innerWidth, miniTop: mini ? Math.round(mini.top - 10) : innerHeight };
   }
   // The minimap stands just over the turn pair (or the dock), wherever the window's size puts them.
   function place() {
@@ -91,14 +95,43 @@ export function createWarNav(war, host) {
   }
   function drawEdges() {
     const vw = innerWidth, vh = innerHeight, hide = document.body.classList.contains('cine') || war.viewState?.().tactical || war.st.deploying;
-    const x0 = band.left + 18, x1 = vw - band.right - 18, y0 = band.top + 18, y1 = vh - band.bottom - 18, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const x0 = band.left + 20, x1 = vw - band.right - 20, y0 = band.top + 20, y1 = vh - band.bottom - 20, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const placed = [];
     for (const u of field.units) {
-      const s = !u.gone && !hide ? war.screenOf(u.x, u.y) : null, off = s && (s.x < band.left || s.x > vw - band.right || s.y < band.top - 24 || s.y > vh - band.bottom + 8);
+      // Bottom threshold gives a standing sprite's torso/nameplate grace so a visible unit doesn't stamp a chip over himself (G-15).
+      const s = !u.gone && !hide ? war.screenOf(u.x, u.y) : null, off = s && (s.x < band.left || s.x > vw - band.right || s.y < band.top + 8 || s.y > vh - band.bottom + 54);
       if (!off) { const c = chips.get(u); if (c) c.hidden = true; continue; }
-      // Where the line from the middle of the clear to him leaves it.
       const dx = s.x - cx, dy = s.y - cy, t = Math.min(dx ? (dx > 0 ? x1 - cx : x0 - cx) / dx : Infinity, dy ? (dy > 0 ? y1 - cy : y0 - cy) / dy : Infinity);
-      const c = chipOf(u); c.hidden = false;
-      c.style.left = `${Math.round(cx + dx * t)}px`; c.style.top = `${Math.round(cy + dy * t)}px`; c.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
+      let px = cx + dx * t, py = cy + dy * t;
+      // Avoid overlapping the right-side war log box or the minimap corner.
+      if (band.logBottom && px > band.logLeft && py < band.logBottom) py = Math.max(y0, band.logBottom + 16);
+      if (open && px > vw - 220 && py > (band.miniTop ?? vh) - 18) py = Math.max(y0, (band.miniTop ?? vh) - 22);
+      placed.push({ u, x: px, y: py, dx, dy, onH: Math.abs(py - y0) < 28 || Math.abs(py - y1) < 28 });
+    }
+    // 3-pass symmetric relaxation so chips along the same edge spread evenly without crowding portraits (V-17).
+    const GAP = 46;
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < placed.length; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+          const a = placed[i], b = placed[j], ddx = b.x - a.x, ddy = b.y - a.y, dist = Math.hypot(ddx, ddy);
+          if (dist < GAP) {
+            const push = (GAP - dist) * 0.5;
+            if (a.onH || b.onH) {
+              const sgn = ddx >= 0 ? 1 : -1;
+              a.x = Math.max(x0, Math.min(x1, a.x - sgn * push));
+              b.x = Math.max(x0, Math.min(x1, b.x + sgn * push));
+            } else {
+              const sgn = ddy >= 0 ? 1 : -1;
+              a.y = Math.max(y0, Math.min(y1, a.y - sgn * push));
+              b.y = Math.max(y0, Math.min(y1, b.y + sgn * push));
+            }
+          }
+        }
+      }
+    }
+    for (const p of placed) {
+      const c = chipOf(p.u); c.hidden = false;
+      c.style.left = `${Math.round(p.x)}px`; c.style.top = `${Math.round(p.y)}px`; c.style.setProperty('--a', `${Math.atan2(p.dy, p.dx)}rad`);
     }
     for (const [u, c] of chips) if (u.gone) { c.remove(); chips.delete(u); }
   }
@@ -106,7 +139,7 @@ export function createWarNav(war, host) {
   let ptr = null;
   const onMove = (e) => { ptr = { x: e.clientX, y: e.clientY }; }, onLeave = () => { ptr = null; };
   addEventListener('pointermove', onMove); document.documentElement.addEventListener('pointerleave', onLeave); addEventListener('blur', onLeave);
-  let tick = 0;
+  let tick = 0, lastSig = '';
   return {
     // Each frame of the war map (src/app.js): the pan at the edge, the markers, and the minimap every third frame.
     update(dt, { blocked = false } = {}) {
@@ -115,7 +148,8 @@ export function createWarNav(war, host) {
         if (dx || dy) war.pan?.(dx * dt * 14, dy * dt * 14);
       }
       box.hidden = !!war.st.deploying; // the 布阵完成 box stands where the minimap does: while the army is being placed the map makes way
-      if (tick % 15 === 0) { measure(); place(); }
+      const sig = `${innerWidth}x${innerHeight}:${open ? 1 : 0}:${war.st.deploying ? 1 : 0}:${war.st.sel ? 1 : 0}:${document.querySelector('.warroster:not([hidden])') ? 1 : 0}:${document.querySelector('.warroster.shut') ? 1 : 0}:${document.querySelector('.unitpanel:not(.compare)') ? 1 : 0}`;
+      if (sig !== lastSig) { lastSig = sig; measure(); place(); }
       drawEdges();
       if (open && tick % 3 === 0) drawMini();
       tick++;

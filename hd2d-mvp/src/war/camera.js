@@ -16,7 +16,7 @@ export function makeCamera(wv) {
   // Tilt-shift by zoom step. The far step keeps the board's own relative band; mid and near hold ~2 cells of depth sharp either side of the
   // focus (world units, so the playing area stays crisp however close the camera is) and soften only the far top and the extreme bottom.
   wv.focusMode = null; const focusAt = new THREE.Vector3(), focusWant = new THREE.Vector3(), focusPick = new THREE.Vector3();
-  const LENS = { whole: { dof: 1.0, band: 0.12, far: 1.2, near: 1 }, far: { dof: 1.2, band: 0.09, far: 1.3, near: 1 }, mid: { dof: 1.4, band: 0.07, bandWorld: 2.2, rampWorld: 3.5, far: 1.4, near: 0.8 }, near: { dof: 1.4, band: 0.05, bandWorld: 2.2, rampWorld: 3.5, far: 1.5, near: 0.8 } };
+  const LENS = { whole: { dof: 1.0, band: 0.12, far: 1.15, near: 0.9 }, far: { dof: 1.15, band: 0.1, far: 1.2, near: 0.9 }, mid: { dof: 1.4, band: 0.07, bandWorld: 2.2, rampWorld: 3.5, far: 1.4, near: 0.8 }, near: { dof: 1.4, band: 0.05, bandWorld: 2.2, rampWorld: 3.5, far: 1.5, near: 0.8 } };
   const STEPS = ['whole', 'far', 'mid', 'near'], STEP_BOX = { mid: [9, 6], near: [5, 3] }, CENTRE = new THREE.Vector3(0, 0.3, 0);
   const view = { yaw: YAWS[0], yawGoal: YAWS[0], yawFrom: YAWS[0], yawT0: null, dist: 31, distGoal: null, pitch: PITCH, pitchGoal: null, target: CENTRE.clone(), targetGoal: CENTRE.clone(), fit: true,
     zoom: 'whole', zoomAcc: 0, zoomAt: 0, tactical: null };
@@ -311,7 +311,7 @@ export function makeCamera(wv) {
     // the way at mid and near so he is always inside the sharp band. It eases (see update) so a click does not snap the blur.
     focusPoint() { return focusAt; },
     // An overview not yet touched is refitted when the bands change by a visible amount (the cards come and go).
-    setInsets(top, bottom, left = inset.left) { const moved = Math.abs(top - inset.top) + Math.abs(bottom - inset.bottom) + Math.abs(left - inset.left) > 12; inset.top = top; inset.bottom = bottom; inset.left = left;
+    setInsets(top, bottom, left = inset.left) { const moved = Math.abs(top - inset.top) + Math.abs(bottom - inset.bottom) + Math.abs(left - inset.left) > 12; inset.top = top; inset.bottom = bottom; inset.left = left; wv.insetTop = top;
       // (the bands are measured after the frame's update and before its draw, app.js frameWar: the new shift goes onto the real camera now, as it did when the fit posed it)
       if (moved && view.atFit && view.zoom === 'whole' && !view.tactical) { view.targetGoal.copy(wholeView().target); view.distGoal = stepDist('whole'); placeCamera(); camera.updateMatrixWorld(); return; } // 全景 eases out round a card that came, with or without a general picked
       if (moved && view.atFit && (!wv.st.sel || view.moved)) view.fit = true; else if (moved && wv.st.sel && !wv.st.sel.gone && !wv.st.busy && !view.moved) focusOn(wv.st.sel); }, // never over a view the player moved; atFit with the view moved is the overview stepped back to with a general selected

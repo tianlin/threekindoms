@@ -9,7 +9,7 @@
 // change the program of every lit material on the field.
 import * as THREE from 'three';
 import { canvasTex } from './pixel.js';
-import { glowTex, sparkBurst, embers, dustPuff, animate } from './fx.js';
+import { glowTex, clodTex, sparkBurst, embers, dustPuff, animate } from './fx.js';
 
 const PARK = -400; // far under and off to the side of the field (never over its middle, where tests look for strays)
 const DIR = 'assets/ai/tactical';
@@ -33,7 +33,8 @@ const flashTex = canvasTex(64, 64, (g) => {
 });
 for (const t of [shadowTex, ringTex, flashTex]) t.magFilter = t.minFilter = THREE.LinearFilter;
 
-export function blastRig(scene) {
+export function blastRig(scene, clock = null) {
+  const anim = (ms, f, done) => (clock?.anim ? clock.anim(ms, f, done) : animate(ms, f, done));
   const add = (o) => { o.position.set(PARK, PARK, PARK); o.userData.noSeason = true; scene.add(o); return o; };
   const sprite = (opt) => add(new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false, opacity: 0, ...opt })));
   const flat = (map, opt) => { const m = add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: -2, ...opt }))); m.rotation.x = -Math.PI / 2; return m; };
@@ -53,7 +54,7 @@ export function blastRig(scene) {
   });
   const park = (...os) => { for (const o of os) { o.position.set(PARK, PARK, PARK); o.material.opacity = 0; } };
   const frame = (i) => { const t = burst.material.map; if (t) t.offset.set((i % 4) / 4, i < 4 ? 0.5 : 0); };
-  let scorchFade = null, last = Promise.resolve();
+  let scorchFade = null, last = Promise.resolve(), gen = 0;
 
   // from: the thrower's hand; to: the middle of the 3×3 on the ground; d: the view's pace (ms at 1× → ms now);
   // onBurst() lands the blow (damage, recoil) the moment the explosion goes off; shake(k) shakes the camera.
@@ -61,21 +62,25 @@ export function blastRig(scene) {
   // dud: thrown off the board (the original ends the flight at the edge, B440): the pot flies on out of sight, fading, and
   // nothing bursts.
   function play({ from, to, d, onBurst, shake, dud = false }) {
+    const myGen = gen;
     const run = last.then(async () => {
+      if (myGen !== gen) return;
       const has = await ready;
+      if (myGen !== gen) return;
       if (dud) {
         if (!has) return;
         const far = to.clone().sub(from).setY(0).multiplyScalar(0.6).add(to), fly = d(560);
         bomb.scale.setScalar(0.42); fuse.material.opacity = 1; shadow.material.opacity = 0.4;
-        await animate(fly, (k) => {
+        await anim(fly, (k) => {
+          if (myGen !== gen) return;
           bomb.position.lerpVectors(from, far, k); bomb.position.y += Math.sin(Math.min(1, k * 1.25) * Math.PI) * 1.8 - Math.max(0, k - 0.8) * 3;
           bomb.material.rotation = -k * Math.PI * 3; bomb.material.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
           const r = 0.21, a = bomb.material.rotation + Math.PI * 0.32;
           fuse.position.set(bomb.position.x + Math.cos(a) * r, bomb.position.y + Math.sin(a) * r, bomb.position.z + 0.01);
-          fuse.scale.setScalar(0.22 + Math.random() * 0.14); fuse.material.opacity = bomb.material.opacity;
+          fuse.scale.setScalar(0.24 + 0.06 * Math.sin(k * 90) + 0.04 * Math.sin(k * 147)); fuse.material.opacity = bomb.material.opacity;
           shadow.position.set(bomb.position.x, to.y + 0.02, bomb.position.z); shadow.material.opacity = 0.4 * bomb.material.opacity;
         });
-        park(bomb, fuse, shadow);
+        if (myGen === gen) park(bomb, fuse, shadow);
         return;
       }
       const dist = from.distanceTo(to), arc = 1.4 + dist * 0.18, fly = d(420 + dist * 22);
@@ -83,46 +88,58 @@ export function blastRig(scene) {
       if (has) {
         bomb.scale.setScalar(0.42); bomb.material.opacity = 1; fuse.material.opacity = 1;
         shadow.material.opacity = 0.5;
-        await animate(fly, (k) => {
+        await anim(fly, (k) => {
+          if (myGen !== gen) return;
           bomb.position.lerpVectors(from, to, k); bomb.position.y += Math.sin(k * Math.PI) * arc;
           bomb.material.rotation = -k * Math.PI * 3;
           const r = 0.21, a = bomb.material.rotation + Math.PI * 0.32; // the fuse's tip, up and right of the pot's centre as painted
           fuse.position.set(bomb.position.x + Math.cos(a) * r, bomb.position.y + Math.sin(a) * r, bomb.position.z + 0.01);
-          fuse.scale.setScalar(0.22 + Math.random() * 0.14);
+          fuse.scale.setScalar(0.24 + 0.06 * Math.sin(k * 90) + 0.04 * Math.sin(k * 147));
           shadow.position.set(bomb.position.x, to.y + 0.02, bomb.position.z); shadow.scale.setScalar(0.35 + k * 0.4); shadow.material.opacity = 0.2 + k * 0.4;
         });
+        if (myGen !== gen) { park(bomb, fuse, shadow); return; }
         park(bomb, fuse, shadow);
       }
+      if (myGen !== gen) { park(bomb, fuse, shadow); return; }
       // the blast: a flash and the first frame held a beat (the impact frame), the blow, then the fire rolls up
       onBurst?.(); shake?.(0.6);
       flash.position.copy(to).setY(to.y + 0.9);
-      animate(d(260), (k) => { flash.scale.setScalar(2 + k * 4); flash.material.opacity = k < 0.12 ? k / 0.12 : (1 - k) ** 2; }, () => park(flash));
-      ring.position.copy(to).setY(to.y + 0.04);
-      animate(d(480), (k) => { ring.scale.setScalar(0.6 + (1 - (1 - k) ** 3) * 4.4); ring.material.opacity = 0.95 * (1 - k) ** 1.2; }, () => park(ring));
+      anim(d(260), (k) => { if (myGen !== gen) return; flash.scale.setScalar(2 + k * 4); flash.material.opacity = k < 0.12 ? k / 0.12 : (1 - k) ** 2; }, () => myGen === gen && park(flash));
+      ring.position.copy(to).setY(to.y + 0.06);
+      anim(d(480), (k) => { if (myGen !== gen) return; ring.scale.setScalar(0.6 + (1 - (1 - k) ** 3) * 4.4); ring.material.opacity = 0.95 * (1 - k) ** 1.2; }, () => myGen === gen && park(ring));
       if (has) {
         clearTimeout(scorchFade?.t); scorchFade?.stop?.();
-        scorch.position.copy(to).setY(to.y + 0.05); scorch.scale.setScalar(3.6);
-        scorch.rotation.z = Math.random() * Math.PI * 2; scorch.material.opacity = 0.92;
+        scorch.position.copy(to).setY(to.y + 0.03); scorch.scale.setScalar(3.6);
+        scorch.rotation.z = Math.random() * Math.PI * 2; scorch.material.opacity = 0;
+        anim(d(340), (k) => { if (myGen !== gen) return; scorch.material.opacity = 0.92 * k; });
       }
-      const flying = sparkBurst(scene, to.clone().setY(to.y + 0.4), 70, '#ffb050', animate, 0.22);
-      sparkBurst(scene, to.clone().setY(to.y + 0.3), 26, '#5a3a22', animate, 0.24); // clods of earth
-      embers(scene, to, 28, '#ff8a30', { spread: 1.1, rise: 2.4, size: 0.42, ms: d(1500) });
-      if (!has) { dustPuff(scene, to.clone().setY(to.y + 0.5), 3.2); await flying; return; }
+      const flying = sparkBurst(scene, to.clone().setY(to.y + 0.4), 70, '#ffb050', (ms, f, d2) => anim(d(ms), f, d2), 0.22);
+      // Opaque earth clods under NormalBlending with white tint so clodTex's 3-tone brown isn't darkened to black (E-26).
+      sparkBurst(scene, to.clone().setY(to.y + 0.3), 28, '#ffffff', (ms, f, d2) => anim(d(ms), f, d2), 0.30, clodTex, { blending: THREE.NormalBlending, depthTest: true });
+      embers(scene, to, 28, '#ff8a30', { spread: 1.1, rise: 2.4, size: 0.42, ms: d(1500) }, anim);
+      if (!has) { dustPuff(scene, to.clone().setY(to.y + 0.5), 3.2, anim); await flying; return; }
       burst.position.copy(to); burst.scale.set(3.6, 3.6 * 256 / 192, 1); burst.material.opacity = 1;
       let broken;
       const fire = new Promise((res) => { broken = res; });
       (async () => {
         for (let i = 0; i < FRAMES.length; i++) {
+          if (myGen !== gen) { park(burst); broken(); return; }
           frame(i);
           if (i === 4) broken();
           const ms = d(FRAMES[i]);
-          if (i >= 5) await animate(ms, (k) => { burst.material.opacity = i === 7 ? 1 - k : 1; });
-          else await new Promise((r) => setTimeout(r, ms));
+          if (i >= 5) await anim(ms, (k) => { if (myGen !== gen) return; burst.material.opacity = i === 7 ? 1 - k : 1; });
+          else await anim(ms, () => {});
+          if (myGen !== gen) { park(burst); broken(); return; }
         }
+        if (myGen !== gen) { park(burst); return; }
         park(burst);
-        // the scorch fades over a few seconds after the smoke has gone
-        const s = { stop: null }; scorchFade = s;
-        s.t = setTimeout(() => { let on = true; s.stop = () => { on = false; }; animate(d(1600), (k) => { if (on) scorch.material.opacity = 0.92 * (1 - k); }, () => on && park(scorch)); }, d(1800));
+        // the scorch fades over a few seconds after the smoke has gone (pause-safe via anim, E-08)
+        let on = true;
+        scorchFade = { t: null, stop: () => { on = false; } };
+        anim(d(1800), () => {}, () => {
+          if (!on || myGen !== gen) return;
+          anim(d(1600), (k) => { if (on && myGen === gen) scorch.material.opacity = 0.92 * (1 - k); }, () => on && myGen === gen && park(scorch));
+        });
       })();
       await fire;
     });
@@ -130,6 +147,6 @@ export function blastRig(scene) {
     return run;
   }
   // a new field: nothing of the last 爆炎 lies on it
-  function clear() { clearTimeout(scorchFade?.t); scorchFade?.stop?.(); park(bomb, fuse, shadow, burst, flash, ring, scorch); }
+  function clear() { gen++; clearTimeout(scorchFade?.t); scorchFade?.stop?.(); park(bomb, fuse, shadow, burst, flash, ring, scorch); }
   return { play, clear, ready };
 }

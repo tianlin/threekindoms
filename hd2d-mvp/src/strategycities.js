@@ -140,7 +140,9 @@ export function createStrategyCities({ scene, data, sand, world, sites, onCity, 
         const v = m.lab.getWorldPosition(tmpV).project(camera);
         if (v.z <= 1) tags.push({ m, s, d, keep, x: (v.x + 1) * viewport.width / 2, y0: (1 - v.y) * viewport.height / 2 });
         const o = keep || i === hovered ? 1 :Math.min(1, Math.max(0.4, 1 - (d - dist * 1.05) / (dist * 0.7)));
-        m.el.style.setProperty('--s', s.toFixed(3)); m.el.style.setProperty('--o', o.toFixed(2));
+        const sStr = s.toFixed(3), oStr = o.toFixed(2);
+        if (m._s !== sStr) { m._s = sStr; m.el.style.setProperty('--s', sStr); }
+        if (m._o !== oStr) { m._o = oStr; m.el.style.setProperty('--o', oStr); }
         // Pulled back, a tag is just the city's name (and the banner its owner) unless it matters right now; the
         // two forms differ in height, so the spacing below measures them again when one changes.
         const far = o < 0.75 || (dist > 40 && !keep);

@@ -62,6 +62,7 @@ function troopLit(material, texel, face, line) {
   const sky = material.onBeforeCompile, u = { uTexel: { value: texel }, uFace: { value: face }, uFoot: { value: 0.72 }, uRim: { value: new THREE.Color('#ffc87a').multiplyScalar(0.22) },
     uLine: { value: new THREE.Color(line || '#000000') }, uLineK: { value: line ? 1 : 0 } };
   material.userData.u = u;
+  material.customProgramCacheKey = () => `troopLit-v1-${line ? 'line' : 'plain'}`;
   material.onBeforeCompile = (s, r) => {
     sky(s, r);
     Object.assign(s.uniforms, u);
@@ -98,7 +99,8 @@ export function createTacticalView(T, sprites) {
   // The war's month and place (setPlace): light, sky and weather here, the ground recoloured in ground().
   const env = seasonEnv(scene, { sun, back: rim, hemi, sunK: 0.8, hemiK: 0.95, snowH: 0.6, patch: 0.3, ring: [64, 3] });
   env.backdrop(sky);
-  const blast = blastRig(scene); // 爆炎 (src/blastfx.js), made once and compiled with each field
+  const paceAnim = (ms, f, done) => (held ? animate : tween)(ms, f, done);
+  const blast = blastRig(scene, { anim: paceAnim }); // 爆炎 (src/blastfx.js), pause-safe clock (E-08)
   let where = { month: 2, city: 12 }, place = env.set(where), loading = loadTacticalGround(2, 12).catch(() => null);
 
   let set = null, units = new Map(), battle = null, time = 0, shake = 0, speed = 1, shift = 0, shiftX = 0, fit = 1, billboards = [], corpses = [], water = null, cellH = () => H0;
@@ -214,7 +216,7 @@ export function createTacticalView(T, sprites) {
     water = null;
     if (map.some((row) => row.some((c) => c === 3 || c === 4))) {
       const wt = azureWaterTex().clone(); wt.needsUpdate = true; wt.repeat.set(GW / 2 + APRON, GH / 2 + APRON);
-      water = new THREE.Mesh(new THREE.PlaneGeometry(GW + APRON * 2, GH + APRON * 2), new THREE.MeshStandardMaterial({ map: wt, transparent: true, opacity: 0.88, roughness: 0.32, emissive: '#0a3a62', emissiveIntensity: 0.25 }));
+      water = new THREE.Mesh(new THREE.PlaneGeometry(GW + APRON * 2, GH + APRON * 2), new THREE.MeshStandardMaterial({ map: wt, transparent: true, opacity: 0.88, roughness: 0.85, metalness: 0.02, emissive: '#0a3a62', emissiveIntensity: 0.24 }));
       water.rotation.x = -Math.PI / 2; water.position.y = 0.26; water.receiveShadow = true; water.userData.water = true; set.add(water);
     }
     seasonalize(set, place);
@@ -403,10 +405,18 @@ export function createTacticalView(T, sprites) {
   function popup(text, at, cls) {
     const el = document.createElement('div'); el.className = `dmg ${cls}`; el.textContent = text;
     const o = new CSS2DObject(el); o.position.copy(at); scene.add(o);
-    tween(d(1000), (k) => { o.position.y = at.y + k * 0.8; el.style.opacity = String(k < 0.65 ? 1 : (1 - k) / 0.35); }, () => scene.remove(o));
+    tween(d(1000), (k) => { o.position.y = at.y + k * 0.8; el.style.opacity = String(k < 0.65 ? 1 : (1 - k) / 0.35); }, () => { el.remove(); scene.remove(o); });
   }
   const posOf = (u) => units.get(u).g.position;
-  const flash = (u, k = 1.4) => { const v = units.get(u); v.body.traverse((m) => { if (m.material?.emissive) m.material.emissiveIntensity = k; }); setTimeout(() => v.body.traverse((m) => { if (m.material?.emissive) m.material.emissiveIntensity = m.userData.glow ?? 0; }), d(110)); };
+  const flash = (u, k = 1.4) => {
+    const v = units.get(u);
+    const id = (v.flashId = (v.flashId || 0) + 1);
+    v.body.traverse((m) => { if (m.material?.emissive) m.material.emissiveIntensity = k; });
+    paceAnim(d(110), () => {}, () => {
+      if (v.flashId !== id) return;
+      v.body.traverse((m) => { if (m.material?.emissive) m.material.emissiveIntensity = m.userData.glow ?? 0; });
+    });
+  };
   const worldOf = (M) => M.holder.getWorldPosition(new THREE.Vector3());
   const arrowGeo = new THREE.BoxGeometry(0.016, 0.016, 0.28), arrowMat = new THREE.MeshBasicMaterial({ color: '#e8dcbc' });
   const fireArrowMat = new THREE.MeshBasicMaterial({ color: '#ffb050' }), fireHeadMat = new THREE.SpriteMaterial({ map: glowTex, color: '#ffa040', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
@@ -416,7 +426,7 @@ export function createTacticalView(T, sprites) {
     if (fire) { const head = new THREE.Sprite(fireHeadMat); head.position.z = 0.14; head.scale.setScalar(0.45); m.add(head); }
     set.add(m); const a = from.clone(), b = to.clone();
     const arc = 0.8 + a.distanceTo(b) * 0.12;
-    return animate(d(300), (k) => { m.position.lerpVectors(a, b, k); m.position.y += Math.sin(k * Math.PI) * arc; m.lookAt(b.x, m.position.y - (k - 0.5) * arc * 2, b.z); }, () => set.remove(m));
+    return (held ? animate : tween)(d(300), (k) => { m.position.lerpVectors(a, b, k); m.position.y += Math.sin(k * Math.PI) * arc; m.lookAt(b.x, m.position.y - (k - 0.5) * arc * 2, b.z); }, () => set.remove(m));
   }
   const clash = (p) => { focus.goal = p.clone(); focus.until = time + 1.6; };
   // The painted ground's height at (x, z): its relief rises over cellH's flat board height in places, and a mark
@@ -455,9 +465,10 @@ export function createTacticalView(T, sprites) {
         await marching.get(ev.u);
         const from = v.g.position.clone(), to = new THREE.Vector3(wx(ev.to[0]), cellH(ev.to[0], ev.to[1]), wz(ev.to[1]));
         turn(v, Math.sign(ev.to[0] - ev.from[0]), Math.sign(ev.to[1] - ev.from[1]));
-        if (ev.u.kind === 'cav' || ev.u.kind === 'gen') hooks.sfx?.('sfx-step');
+        const pan = Math.max(-0.45, Math.min(0.45, (ev.to[0] / (GW - 1) - 0.5) * 0.9));
+        if (ev.u.kind === 'cav' || ev.u.kind === 'gen') hooks.sfx?.('sfx-step', { pan });
         v.moving = true;
-        const step = animate(d(150), (k) => { v.g.position.lerpVectors(from, to, ease(k)); }).then(() => {
+        const step = paceAnim(d(150), (k) => { v.g.position.lerpVectors(from, to, k); }).then(() => {
           if (ev.u.kind === 'cav' && Math.random() < 0.3) dustPuff(scene, v.g.position.clone().setY(to.y + 0.15), 0.5, tween);
           if (marching.get(ev.u) === step) { marching.delete(ev.u); v.moving = false; }
         });
@@ -478,7 +489,7 @@ export function createTacticalView(T, sprites) {
         };
         if (ev.ranged) {
           // Each archer looses his own arrow at a man of the target squad; the first to land is the hit.
-          hooks.sfx?.('sfx-select');
+          hooks.sfx?.('sfx-select', { pan: Math.max(-0.45, Math.min(0.45, (ev.u.x / (GW - 1) - 0.5) * 0.9)) });
           let landed = null;
           const targets = tv.alive.length ? tv.alive : [{ holder: tv.g }];
           await volley(v, v.men[0]?.meta?.clips.volley ? 'volley' : 'attack', (M) => {
@@ -486,27 +497,27 @@ export function createTacticalView(T, sprites) {
             const fly = arrow(worldOf(M).add(new THREE.Vector3(0.1 * M.face, 0.42, 0)), to, ev.fire);
             landed ??= fly;
           });
-          await landed; land(); hooks.sfx?.('sfx-volley-land'); // the original's 93 as the arrows reach them (bank14 $A744, D44)
+          await landed; land(); hooks.sfx?.('sfx-volley-land', { pan: Math.max(-0.5, Math.min(0.5, (ev.t.x / (GW - 1) - 0.5) * 0.9)) }); // the original's 93 as the arrows reach them (bank14 $A744, D44)
         } else {
           // The squad charges a third of the way in (the men trail it), strikes, then falls back to its cell.
           const mid = a.clone().lerp(b, ev.u.kind === 'cav' ? 0.5 : 0.36);
           v.moving = true;
-          const lunge = animate(d(200), (k) => v.g.position.lerpVectors(a, mid, ease(k)));
+          const lunge = paceAnim(d(200), (k) => v.g.position.lerpVectors(a, mid, ease(k)));
           await volley(v, 'attack');
           await lunge; v.moving = false;
           slash(scene, b.clone().setY(b.y + 0.55), ev.u.side === 'd', ev.u.kind === 'gen' ? 1.5 : 0.9, tween);
-          hooks.sfx?.('sfx-clash');
+          hooks.sfx?.('sfx-clash', { pan: Math.max(-0.5, Math.min(0.5, (ev.t.x / (GW - 1) - 0.5) * 0.9)) });
           land();
           // The fall back runs on while the blow's result plays, and counts as a step of this squad: whatever it does next
           // (a rider's second action rides on after a kill) starts from its cell once it is back there. Left untracked, a
           // step that began meanwhile was overwritten and the squad was drawn on the cell it had left (D38, 2026-11-10).
-          const back = animate(d(220), (k) => v.g.position.lerpVectors(mid, a, ease(k))).then(() => { if (marching.get(ev.u) === back) marching.delete(ev.u); });
+          const back = (held ? animate : tween)(d(220), (k) => v.g.position.lerpVectors(mid, a, ease(k))).then(() => { if (marching.get(ev.u) === back) marching.delete(ev.u); });
           marching.set(ev.u, back);
         }
+        if (ev.t.kind === 'gen' || ev.dmg >= 30 || ev.kill) shake = Math.max(shake, 0.12);
         if (ev.kill) await kill(ev.t);
         else if (ev.spared) { popup(t('tactical.pop_captured'), posOf(ev.t).clone().setY(2.2), units.get(ev.t).look); await kill(ev.t, { fade: true }); } // 武将不战死
         else await sleep(d(60));
-        if (ev.t.kind === 'gen' || ev.dmg >= 30) shake = 0.12;
         // he turned to strike; the original writes his facing back once the stroke is done (core/tactical.js faceOf), and
         // his 爆炎 flies that way, so the figure shows it again
         if (battle.faceOf) turn(v, ...battle.faceOf(ev.u));
@@ -538,7 +549,8 @@ export function createTacticalView(T, sprites) {
           turn(v, dir); v.moving = true;
         }
         for (const M of v.alive) for (const m of mats(M)) m.transparent = true;
-        await animate(d(480), (k) => { v.g.position.x += dir * 0.045; for (const M of v.alive) { for (const m of mats(M)) m.opacity = 1 - k; M.blob.visible = k < 0.5; } });
+        const exitX0 = v.g.position.x;
+        await (held ? animate : tween)(d(480), (k) => { v.g.position.x = exitX0 + dir * 2.1 * ease(k); for (const M of v.alive) { for (const m of mats(M)) m.opacity = 1 - k; M.blob.visible = k < 0.5; } });
         hide(v); hooks.update?.(); break;
       }
       case 'tactic': await hooks.tactic?.(ev); await tacticFx(ev, hooks); retag(); break;
@@ -556,7 +568,7 @@ export function createTacticalView(T, sprites) {
     const v = units.get(u); dustPuff(scene, v.g.position.clone().setY(v.g.position.y + 0.2), u.kind === 'gen' ? 1.4 : 0.8, tween);
     if (fade) {
       for (const M of v.men) for (const m of mats(M)) m.transparent = true;
-      await animate(d(320), (k) => { for (const M of v.men) { for (const m of mats(M)) m.opacity = 1 - k; M.blob.visible = false; } });
+      await (held ? animate : tween)(d(320), (k) => { for (const M of v.men) { for (const m of mats(M)) m.opacity = 1 - k; M.blob.visible = false; } });
     } else await Promise.all([...v.alive].map((M, i) => fall(v, M, i * 70 + Math.random() * 60)));
     hide(v);
   }
@@ -587,7 +599,9 @@ export function createTacticalView(T, sprites) {
       if (!ev.center) { await blast.play({ from, to, d, dud: true }); return; }
       clash(to);
       await blast.play({ from, to, d, shake: (k) => { shake = Math.max(shake, k); },
-        onBurst: () => { for (const h of ev.hits) { popup(`-${h.dmg}`, posOf(h.u).clone().setY(1.2), units.get(h.u).look); flash(h.u); reel(h.u); tag(h.u); if (h.u.dead || h.u.out) kill(h.u, { fade: h.u.kind === 'gen' && battle.side[h.u.side].fate !== 'dead' }); } } });
+        onBurst: () => {
+          for (const h of ev.hits) { popup(`-${h.dmg}`, posOf(h.u).clone().setY(1.2), units.get(h.u).look); flash(h.u); reel(h.u); tag(h.u); if (h.u.dead || h.u.out) kill(h.u, { fade: h.u.kind === 'gen' && battle.side[h.u.side].fate !== 'dead' }); }
+        } });
       await sleep(d(200));
     } else {
       const target = ev.id === 'bind' ? foe : own, p = posOf(target).clone();
@@ -599,7 +613,7 @@ export function createTacticalView(T, sprites) {
       if (ev.id === 'morale') for (const v of units.values()) if (v.g.visible && v.look === units.get(own).look) for (const M of v.alive) if (!M.busy) setTimeout(() => playClip(M, 'cheer'), d(Math.random() * 200));
       const ringM = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.32, 32), new THREE.MeshBasicMaterial({ color: { bind: '#c070ff', xbow: '#7ad0ff', fire: '#ff8a30', morale: '#ffe070', taunt: '#ff5040' }[ev.id] || '#fff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
       ringM.rotation.x = -Math.PI / 2; ringM.position.copy(p).setY(p.y + 0.05); set.add(ringM);
-      await animate(d(600), (k) => { ringM.scale.setScalar(1 + k * 5); ringM.material.opacity = 1 - k; }, () => drop(set, ringM));
+      await paceAnim(d(600), (k) => { ringM.scale.setScalar(1 + k * 5); ringM.material.opacity = 1 - k; }, () => drop(set, ringM));
     }
   }
 
@@ -698,5 +712,11 @@ export function createTacticalView(T, sprites) {
     ...(PHONE ? { dof() { const d = camera.position.distanceTo(focus.at) || 1; return { strength: 1.1, band: Math.min(0.7, Math.max(0.1, 6 / d)), far: 1 }; } } : {}),
     orbit(dx) { cam.yaw = Math.max(-0.35, Math.min(0.35, cam.yaw - dx * 0.004)); },
     zoom(dz) { cam.baseDist = cam.dist = Math.max(12, Math.min(30, cam.dist * (1 + dz * 0.001))); },
+    dispose() {
+      blast.clear(); flush();
+      scene.traverse((o) => { if (o.isCSS2DObject) o.element?.remove(); o.shadow?.dispose(); });
+      release([set, ...[...units.values()].map((v) => v.g), ...corpses.map((c) => c.plane), ...aimTiles], scene, Object.values(T));
+      if (scene.background?.isTexture) scene.background.dispose();
+    },
   };
 }

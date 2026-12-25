@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { canvasTex } from '../pixel.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { W, H, MOUNT, CASTLE, ATTACK_COST, STRATS } from '../core/field.js';
+import { W, H, MOUNT, CASTLE, RIVER, ATTACK_COST, STRATS } from '../core/field.js';
 import { name, data } from '../core/game.js';
 import { equipIcon } from '../assets.js';
 import { FIGURE_STENCIL } from './shared.js';
@@ -24,7 +24,9 @@ export function makeOverlay(wv) {
   // green well clear of the yellow-green grass and the woods they were lost in as a pale leaf green (feedback, 2026-11-08).
   const MARK = { move: '#ffb81f', attack: '#ff4a36', path: '#fff2c8', castle: '#ff8030', strat: '#c890ff', deploy: '#4dffb8' };
   const KIND = { move: 1, castle: 2, attack: 3, strat: 4, deploy: 5, self: 6 }, KINDS = ['move', 'move', 'castle', 'attack', 'strat', 'deploy', 'move'];
-  const cellData = new Uint8Array(W * H * 4), cellTex = new THREE.DataTexture(cellData, W, H, THREE.RGBAFormat);
+  const cellData = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) cellData[(y * W + x) * 4 + 3] = terr(x, y) === RIVER ? 128 : 255;
+  const cellTex = new THREE.DataTexture(cellData, W, H, THREE.RGBAFormat);
   cellTex.magFilter = cellTex.minFilter = THREE.NearestFilter; cellTex.needsUpdate = true;
   const hill = (x, y) => (terr(x, y) === MOUNT ? grid[(y + APRON) * GW + x + APRON].hAt : null);
   // On a hill the patch is draped over the slope (a flat one would sink into it at the corners).
@@ -73,17 +75,19 @@ export function makeOverlay(wv) {
         if (nE > .5 && nN > .5 && inR(c + vec2(1., -1.)) < .5) d = min(d, length(vec2(dE, dN)));
         if (nW > .5 && nS > .5 && inR(c + vec2(-1., 1.)) < .5) d = min(d, length(vec2(dW, dS)));
         if (nE > .5 && nS > .5 && inR(c + vec2(1., 1.)) < .5) d = min(d, length(vec2(dE, dS)));
-        float lw = max(0.055, 1.2 * aa);
-        float line = 1. - smoothstep(lw, lw + aa, d), dark = (1. - smoothstep(lw + 0.05, lw + 0.05 + aa, d)) * (1. - line);
-        float shade = (1. - smoothstep(lw, lw + 0.26, d)) * 0.34;
-        float glow = (1. - smoothstep(0., 0.3, d)); glow *= glow * 0.16;
-        float g = min(min(dW, dE), min(dN, dS)), gw = max(0.012, 0.6 * aa), gridl = (1. - smoothstep(gw, gw + aa, g));
-        float gdark = (1. - smoothstep(gw + 0.02, gw + 0.02 + aa, g)) * (1. - gridl);
-        a = uFill * (0.9 + 0.2 * uPulse) + glow + me.g * 0.24;
+        float isRiver = step(0.25, 1. - me.a);
+        float fillScale = mix(1., 0.36, isRiver);
+        float lw = max(0.036, 1.0 * aa);
+        float line = 1. - smoothstep(lw, lw + aa, d), dark = (1. - smoothstep(lw + 0.04, lw + 0.04 + aa, d)) * (1. - line);
+        float shade = (1. - smoothstep(lw, lw + 0.22, d)) * 0.24 * fillScale;
+        float glow = (1. - smoothstep(0., 0.26, d)); glow *= glow * 0.12 * fillScale;
+        float g = min(min(dW, dE), min(dN, dS)), gw = max(0.01, 0.55 * aa), gridl = (1. - smoothstep(gw, gw + aa, g));
+        float gdark = (1. - smoothstep(gw + 0.018, gw + 0.018 + aa, g)) * (1. - gridl);
+        a = uFill * fillScale * (0.85 + 0.18 * uPulse) + glow + me.g * 0.20;
         if (k == 2.) { col = mix(rc, uCol[2], 0.85); a += 0.16; }
         col = mix(col, ink, shade / max(a + shade, 0.001) * 0.9); a = a + shade * (1. - a);
-        col = mix(col, ink, gdark * uGridDark); a = max(a, gdark * uGridDark * 0.8);
-        col = mix(col, mix(rc, vec3(1.), 0.3), gridl * 0.42); a = max(a, gridl * 0.26);
+        col = mix(col, ink, gdark * uGridDark * fillScale); a = max(a, gdark * uGridDark * 0.8 * fillScale);
+        col = mix(col, mix(rc, vec3(1.), 0.3), gridl * 0.42 * fillScale); a = max(a, gridl * 0.26 * fillScale);
         col = mix(col, ink, dark * 0.9); a = max(a, dark * 0.78);
         float cw = max(0.05, 1.2 * aa), cf = k == 2. ? (1. - smoothstep(cw, cw + aa, abs(g - 0.16))) : 0.;
         col = mix(col, uCol[2], cf); a = mix(a, 1., cf);
@@ -114,7 +118,7 @@ export function makeOverlay(wv) {
   const RANGE_VERT = 'attribute vec2 aCell; varying vec2 vUv; varying vec2 vCell; void main() { vUv = uv; vCell = aCell; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
   // The fill is a share of gold over the ground: under rain and thunder the wet grass took it as yellow at the clear-day value.
   // On snow the same gold is lost in the white, and so are the light hairlines between cells: more fill, and the dark hairline carries the grid.
-  const snowy = !!where.snowing, FILL = where.weather?.rain ? 0.03 : snowy ? 0.11 : 0.045;
+  const snowy = !!where.snowing, FILL = where.weather?.rain ? 0.024 : snowy ? 0.095 : 0.036;
   const rangeUniforms = { uCells: { value: cellTex }, uCol: { value: KINDS.map((k) => new THREE.Color(MARK[k])) }, uFill: { value: FILL }, uGridDark: { value: snowy ? 0.6 : 0.3 }, uTarget: { value: snowy ? 0.38 : 0.2 }, uThreat: { value: new THREE.Color('#ff4a36') }, uPulse: { value: 0 } };
   const rangeMat = (only) => new THREE.ShaderMaterial({ vertexShader: RANGE_VERT, fragmentShader: RANGE_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2,
     uniforms: { ...rangeUniforms, uOnly: { value: only ? 1 : 0 } } });

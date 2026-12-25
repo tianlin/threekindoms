@@ -17,7 +17,7 @@ const LOGO_TEXT = '三国志';
 // Seconds on the title music's clock. Both the original track (NSF 1) and its remix enter in full at
 // 4.85 s; the FC boot recording fires the whoosh 0.43 s before that (promo/fc/boot.mkv 7.02 s → 7.45 s).
 // The Ⅱ's height to the letters', and 霸王的大陆: its size and how far it rises into the plate, in title pixels.
-const TWO_K = 1.5, SUB = { size: 12, over: 3 }, BAND_GAP = 17;
+const TWO_K = 1.5, SUB = { size: 12, over: 1 }, BAND_GAP = 18;
 const STONE_IN = 0.4, HOLD = 1.6, WHOOSH = 4.42, HIT = 4.85, END = HIT + 2.6, LOAD_WAIT = 6;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16 - 0.5);
 const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
@@ -55,7 +55,7 @@ function inset(g, cap) {
   }
   return d;
 }
-const pick = (pal, v, x, y) => pal[Math.max(0, Math.min(pal.length - 1, Math.round(v * (pal.length - 1) + BAYER[(y & 3) * 4 + (x & 3)] * 0.9)))];
+const pick = (pal, v, x, y, dk = 0.9) => pal[Math.max(0, Math.min(pal.length - 1, Math.round(v * (pal.length - 1) + BAYER[(y & 3) * 4 + (x & 3)] * dk)))];
 
 // Lettering in four looks: stone (before the strike), ash with a red edge (the strike frame), white
 // (flash) and gold with the original's green leafy rim. One mask, lit from the upper left like the maps.
@@ -145,7 +145,7 @@ function buildTwo(hgt) {
       const i = y * w + x; let col = null;
       if (m.a[i]) {
         const lit = !at(m, x - 1, y) || !at(m, x, y - 1), dark = !at(m, x + 1, y) || !at(m, x, y + 1);
-        col = lit ? pal[pal.length - 1] : dark ? pal[1] : pick(pal, 0.45 + 0.3 * (1 - y / hh) + 0.04 * d[i], x, y);
+        col = lit ? pal[pal.length - 1] : dark ? pal[1] : pick(pal, 0.45 + 0.3 * (1 - y / hh) + 0.04 * d[i], x, y, 0.32);
       } else if (edge.a[i]) col = line;
       if (col) { o[i * 4] = col[0]; o[i * 4 + 1] = col[1]; o[i * 4 + 2] = col[2]; o[i * 4 + 3] = 255; }
     }
@@ -201,6 +201,8 @@ export function createTitle({ audio, menu, footnote, sys, intro = true }) {
     L.lx = Math.round((fb.width - lw) / 2); L.ly = Math.round(H * 0.09 / P);
     L.tx = L.lx + logo.twoX; L.ty = L.ly + logo.top + Math.round((logo.lh - two.h) / 2) + 2;
     L.ix = L.lx + logo.hit.x; L.iy = L.ly + logo.hit.y;
+    flash.style.setProperty('--fx', `${((L.ix * P) / W * 100).toFixed(1)}%`);
+    flash.style.setProperty('--fy', `${((L.iy * P) / H * 100).toFixed(1)}%`);
     const bottom = (L.ly + lh) * P;
     sub.style.top = `${bottom - P * SUB.over}px`; sub.style.right = `${W - (L.tx + two.w) * P}px`; sub.style.fontSize = `${Math.round(P * SUB.size)}px`;
     const bandTop = bottom + P * BAND_GAP;
@@ -214,9 +216,9 @@ export function createTitle({ audio, menu, footnote, sys, intro = true }) {
     menuBox.style.top = `${bandTop + bandH + gapM}px`;
   }
 
-  // The flight path: a quadratic arc from just past the right edge that meets 志 at the arrow's final angle.
+  // The flight path: a smooth quadratic arc from upper right so the arrow flies near its final strike angle.
   function flight(u) {
-    const x0 = fb.width + LEN * 0.3, y0 = L.iy - 4, m = 0.38 * Math.hypot(x0 - L.ix, y0 - L.iy);
+    const x0 = fb.width + LEN * 0.3, y0 = Math.max(4, L.iy - Math.tan(0.62) * (x0 - L.ix) * 0.48), m = 0.36 * Math.hypot(x0 - L.ix, y0 - L.iy);
     const x1 = L.ix - Math.cos(ANG) * m, y1 = L.iy - Math.sin(ANG) * m, v = 1 - u;
     return { x: v * v * x0 + 2 * v * u * x1 + u * u * L.ix, y: v * v * y0 + 2 * v * u * y1 + u * u * L.iy,
       ang: Math.atan2(v * (y1 - y0) + u * (L.iy - y1), v * (x1 - x0) + u * (L.ix - x1)) };
@@ -314,11 +316,10 @@ export function createTitle({ audio, menu, footnote, sys, intro = true }) {
       fx.fillStyle = look === 'gold' ? '#3a1004' : '#101012';
       for (const [cx, cy] of [[0, 0], [1, 0], [-1, 1], [-2, 1], [1, -1], [2, 1], [-1, -1], [0, 2]]) fx.fillRect(L.ix + cx, L.iy + cy, 1, 1);
     }
-    // The arrow: lobbed in from beyond the right edge with two afterimages, then stuck and quivering.
+    // The arrow: crisp single sprite with smooth high-res speed trail (no double green fletching ghost).
     if (t >= WHOOSH) {
       if (k < 0) {
         const u = (t - WHOOSH) / (HIT - WHOOSH);
-        for (const [back, a] of [[0.12, 0.18], [0.06, 0.4]]) { const f = flight(u - back); plotArrow(fx, f.x, f.y, f.ang, LEN, 0, a); }
         const f = flight(u); plotArrow(fx, f.x, f.y, f.ang, LEN, 0);
       } else {
         const wob = 0.07 * Math.exp(-k / 0.18) * Math.sin(k * 2 * Math.PI * 16);
@@ -353,7 +354,7 @@ export function createTitle({ audio, menu, footnote, sys, intro = true }) {
       gr.addColorStop(0, `rgba(255,236,190,${0.55 * p.life})`); gr.addColorStop(1, 'rgba(255,236,190,0)');
       ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x * sc, p.y * sc, r, 0, Math.PI * 2); ctx.fill();
     }
-    flash.style.opacity = k >= 0 && k < 0.6 ? (0.85 * Math.exp(-k / 0.09)).toFixed(3) : '0';
+    flash.style.opacity = k >= 0 && k < 0.55 ? ((k < 0.07 ? 0.42 : 0.62) * Math.exp(-k / 0.085)).toFixed(3) : '0';
   }
 
   // The painted lettering, or the brush-font one when it is missing (that one waits for its font); the stone fades in

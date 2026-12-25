@@ -128,7 +128,7 @@
  "tactical.ready_hint_phone": "可先下令、施展战术",
  "tactical.ready_castle": "（{who}守城，用城池阵）",
  "tactical.ready_hint": "可先下达将令、施展战术（施展战术不会开始交战），准备好后开始交战。",
- "tactical.ready_alt": "暂停时或按住 Alt 可看各队兵数。",
+ "tactical.ready_alt": "暂停时或按住 Alt 可看各队兵数；血条金线为可擒线。",
  "tactical.begin": "开始交战",
  "tactical.key_space": "空格",
  "tactical.log_killed": "<em>{who} 阵亡</em>",

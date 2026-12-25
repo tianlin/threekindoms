@@ -98,12 +98,15 @@ body.phone.city-open .citypanel.h-noroster { grid-template-columns: 272px; width
 body.phone.city-open .citypanel > .roster:empty { display: none; }
 /* Under 750 px the two columns reach 结束本月行动. The details are for reading (the command list is put away with them, above), so
    the button is too, until they are folded (a tap on the map or 收起): stopping the panel above it instead cut off the numbers'
-   column at 568 × 320 and left two officers in view. When the officers' column is under 290 px (under 654 px with the default
-   margins, narrower still with a notch or the B站 App's inset: src/phone.js sets body.city-narrow) each one's four figures go two
-   to a line, none cut off at its edge. */
+   column at 568 × 320 and left two officers in view. Each officer's figures break by their own width (ui.css .off). */
 @media (max-width: 749px) { body.phone.city-open #ui > .endturn { display: none; } }
-body.phone.city-narrow.city-open .citypanel .off .sub { grid-template-columns: repeat(2, max-content); } body.phone.city-narrow.city-open .citypanel .off .nm { white-space: normal; } /* body.city-narrow: src/phone.js applyMargins */
-body.phone.city-narrow.city-open .citypanel .off .sub :is(.lv, .exp) { grid-row: 3; } /* 德 忠 stay on row 2; level and exp follow on row 3 */
+/* The narrowest: less air, a slimmer numbers' column and a smaller face, so 兵 and 体 stay beside the figures and 等级 经验 on one line. */
+@media (max-width: 600px) {
+  body.phone.city-open .citypanel:not(.h-noroster) { grid-template-columns: 256px minmax(0, 1fr); }
+  body.phone.city-open .citypanel .stats { padding-inline: 10px; }
+  body.phone.city-open .citypanel > .roster { padding-inline: 4px; }
+  body.phone.city-open .citypanel .off { padding-inline: 2px; column-gap: 6px; } body.phone.city-open .citypanel .off img { width: 34px; height: 41px; }
+}
 /* ◂ tucks the panel away to a tab on the left edge, the city's name and ▸ (src/phone.js; bili_20035525053@bilibili, 2026-11-28).
    It stands after 详情 ▴ / 收起 ▾, and is put away on the tab itself; the tab comes back as the folded numbers. */
 body.phone .citypanel header::after { order: 1; }
@@ -198,7 +201,7 @@ body.phone .actpanel .ap-btns .btn { min-height: var(--hit); }
 body.phone .endturn { top: auto; bottom: var(--gb); right: var(--gr); padding-inline: 14px; }
 body.phone .wardock, body.phone.flat2d .wardock { left: auto; flex-wrap: nowrap; }
 body.phone .citypanel { width: 272px; }
-body.phone .citypanel .stats { font-size: 13px; }
+body.phone .citypanel .stats { font-size: 13px; column-gap: 7px; } body.phone .citypanel .stats div { column-gap: 4px; } /* 人口 999900 beside 土地 9999 and 预备兵 9999 (the 秘技's city) in three columns */
 body.phone .warcards { z-index: 3; }
 
 /* ---------- 标题与开局 ---------- */
@@ -210,7 +213,6 @@ body.phone .setup h2 { font-size: 21px; letter-spacing: 3px; text-shadow: 0 2px 
 body.phone .levels { gap: 8px; width: 100%; justify-content: center; }
 body.phone .level { width: auto; flex: 0 1 200px; padding: 5px 8px; }
 body.phone .level b { font-size: 11px; letter-spacing: 2px; } body.phone .level .lv-name { font-size: 20px; margin: 0; } body.phone .level small { font-size: 11.5px; line-height: 1.3; display: block; }
-body.phone .level .cheat { margin-top: 3px; padding: 2px 4px; font-size: 11.5px; min-height: 28px; }
 body.phone .setup .opt, body.phone .setup-opts .opt { margin-top: 0; padding: 3px 8px; font-size: 12px; letter-spacing: 0; min-height: 30px; }
 body.phone .setup-opts { gap: 6px; }
 body.phone .rulers { display: flex; grid-template-columns: none; justify-content: flex-start; gap: 8px; width: 100%; overflow-x: auto; overscroll-behavior: contain; padding: 6px 2px 4px; flex: none; }
@@ -292,11 +294,12 @@ body.phone input, body.phone select, body.phone textarea, body.phone .modal .amo
 body.phone .setup { gap: 4px; }
 body.phone .setup h2 { font-size: 17px; letter-spacing: 2px; line-height: 1.2; }
 body.phone .levels { gap: 6px; align-items: stretch; }
-body.phone .level { flex: 1 1 0; max-width: 230px; padding: 3px 8px; display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 6px; text-align: left; }
-body.phone .level b { font-size: 9.5px; letter-spacing: 1px; grid-column: 1 / -1; line-height: 1.2; }
+body.phone .level { flex: 1 1 0; max-width: 230px; min-height: var(--hit); padding: 3px 8px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: baseline; column-gap: 6px; text-align: left; }
+body.phone .level b { font-size: 9.5px; letter-spacing: 1px; line-height: 1.2; }
 body.phone .level .lv-name { font-size: 17px; letter-spacing: 2px; line-height: 1.15; }
-body.phone .level small { font-size: 10.5px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.phone .level .cheat { grid-column: 1 / -1; margin-top: 2px; padding: 1px 4px; font-size: 10.5px; min-height: 24px; }
+/* The note goes across the card under LEVEL and the name, wrapping (Chinese at its comma only): told nowhere else, so never cut short. */
+body.phone .level small { grid-column: 1 / -1; line-height: 1.2; word-break: keep-all; }
+:lang(en) body.phone .level b { letter-spacing: 0; } :lang(en) body.phone .level .lv-name { font-size: 15px; letter-spacing: 0; }
 body.phone .setup-opts { flex-wrap: nowrap; justify-content: flex-start; width: 100%; overflow-x: auto; gap: 5px; flex: none; }
 body.phone .setup .opt, body.phone .setup-opts .opt { flex: none; padding: 2px 7px; font-size: 11px; min-height: 28px; white-space: nowrap; }
 body.phone .ruler { height: clamp(140px, calc(var(--vh) - 168px), 270px); flex-basis: 116px; }
@@ -482,7 +485,7 @@ body.phone .tq-btn.dcmd span { font-size: 16px; line-height: 1.15; } body.phone 
 /* (the row's box stands 9vh + 14px above the foot, ui.css .tq.dueling; the button is placed from it to hang 5px under the top bar) */
 body.phone .tq-dauto { position: absolute; top: auto; bottom: calc(var(--vh) - 18vh - 55px); right: auto; left: 50%; transform: translateX(-50%); min-height: 36px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
 /* Small print: nothing a player is meant to read stays under 11 px. */
-body.phone .level b { font-size: 11px; } body.phone .level small { font-size: 11px; } body.phone .level .cheat { font-size: 11px; }
+body.phone .level b { font-size: 11px; } body.phone .level small { font-size: 11px; }
 body.phone .setup .opt, body.phone .setup-opts .opt { font-size: 12px; min-height: 32px; }
 body.phone .tt-foot p { font-size: 11px; } body.phone .tt-foot .free { font-size: 11.5px; } body.phone .tt-foot .maker { font-size: 11px; }
 body.phone .tt-menu .btn small { font-size: 11px; }

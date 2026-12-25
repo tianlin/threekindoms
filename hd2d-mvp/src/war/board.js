@@ -3,6 +3,7 @@
 // the water and the village signs. With ctx.flat it builds none of the 3D scene, only placeholders (still) for what the rest reads.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../pixel.js';
 import { backdrop, lightShafts } from '../fx.js';
 import { buildTerrain, dressBoard, calmTextures, deepWaterTex, vnoise } from '../diorama.js';
@@ -97,15 +98,15 @@ export function makeBoard(wv) {
   const apron = (x, y) => {
     const cx = Math.max(0, Math.min(W - 1, x)), cy = Math.max(0, Math.min(H - 1, y)), d = Math.max(cx - x, x - cx, cy - y, y - cy);
     const t0 = terr(cx, cy), straight = cx === x || cy === y, n = vnoise(x * 0.18, y * 0.18, seed), m = vnoise(x * 0.07, y * 0.07, seed + 1);
-    // A clear step down in light at the board's edge, then a slow fade outward: the board is the lit stage (A2).
-    const shade = Math.max(0.15, 0.27 - (d - 1) * 0.03);
+    // Gentle falloff from the board rim outward so no dark trench frame splits the stage from the surrounding country.
+    const shade = Math.max(0.58, 0.94 - d * 0.045);
     // A river carries on only where it meets the edge head-on (it flows in from beyond), not where it runs along it.
     const ox = cx !== x ? 0 : 1, oy = cy !== y ? 0 : 1, inward = [cx - (x < cx ? -1 : x > cx ? 1 : 0), cy - (y < cy ? -1 : y > cy ? 1 : 0)];
     const along = (k) => { const ax = cx + ox * k, ay = cy + oy * k; return inside(ax, ay) && terr(ax, ay) === RIVER; };
     const far = G ? (Math.max(cx - x, x - cx, cy - y, y - cy) <= PLATE_M ? 'plate' : 'far') : null;
     if (t0 === RIVER && straight && inside(...inward) && terr(...inward) === RIVER && !(along(1) && along(-1)))
       return { h: 0.05, top: far ?? 'bed', side: 'earth', shade, river: true, kind: 'river' };
-    const rise = Math.max(0, d - 4) * (0.1 + m * 0.2), hill = Math.floor(rise * (0.6 + n * 0.8) / 0.22) * 0.22;
+    const rise = Math.max(0, d - 4) * (0.09 + m * 0.16), hill = rise * (0.65 + n * 0.7);
     // A range at the edge runs on outward (painted: level for two cells, so no cliff stands along the board's edge).
     const h = (t0 === MOUNT && d < 3 ? topY(cx, cy) * (G && d <= 2 ? 1 : 1 - d * 0.15) : 0.3) + hill;
     const kind = h > 1.2 || (t0 === MOUNT && d < 3) ? 'rock' : (t0 === FOREST && d < 3) || n > 0.62 ? 'forest' : t0 === SAND && d < 2 ? 'sand' : 'grass';
@@ -179,8 +180,86 @@ export function makeBoard(wv) {
   }
   S.castleColor = factionColor(field.faction('def')) ?? '#5a5a66'; // roofs glazed in the holder's colour, as on the strategy map
   const before = new Set(scene.children);
-  const dressing = flat ? { billboards: [], lights: [], labels: [], update() {} } : dressBoard(scene, S, field.war.city * 31 + 5, { calm: true, painted: !!G });
+  const dressing = flat ? { billboards: [], lights: [], labels: [], flags: [], update() {} } : dressBoard(scene, S, field.war.city * 31 + 5, { calm: true, painted: !!G });
   const woods = G && !flat && plantWoods(scene, G, woodsOf(S, rng(field.war.city * 53 + 1)), PITCH, field.war.city);
+  // Batch static architectural meshes by material before seeThrough clones materials (G-05: 572 → ~200 calls).
+  // Preserves every landmark group, named empty Object3D marker, animated flag, and smoke sprite.
+  const mergeInto = (target, sources, exclude) => {
+    const inv = target.matrixWorld.clone().invert();
+    const buckets = new Map(), m4 = new THREE.Matrix4();
+    for (const root of sources) root.traverse((m) => {
+      if (!m.isMesh || m.isInstancedMesh || exclude.has(m) || Array.isArray(m.material) || !m.material) return;
+      const hasCol = !!m.geometry.attributes.color;
+      const k = `${m.material.uuid}|${m.castShadow ? 1 : 0}|${m.receiveShadow ? 1 : 0}|${hasCol ? 1 : 0}`;
+      if (!buckets.has(k)) buckets.set(k, { mat: m.material, cast: m.castShadow, recv: m.receiveShadow, hasCol, list: [] });
+      buckets.get(k).list.push(m);
+    });
+    for (const b of buckets.values()) {
+      if (b.list.length < 2) continue;
+      const geos = [];
+      for (const m of b.list) {
+        const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        m4.multiplyMatrices(inv, m.matrixWorld);
+        g.applyMatrix4(m4);
+        const pos = g.attributes.position;
+        if (m4.determinant() < 0 && pos) {
+          // Flip triangle winding after mirrored transforms (e.g. courtyardWall scale.x = -1).
+          const swap = (attr, i1, i2) => {
+            if (!attr) return;
+            for (let c = 0; c < attr.itemSize; c++) {
+              const idx1 = i1 * attr.itemSize + c, idx2 = i2 * attr.itemSize + c;
+              const tmp = attr.array[idx1]; attr.array[idx1] = attr.array[idx2]; attr.array[idx2] = tmp;
+            }
+          };
+          for (let i = 0; i + 2 < pos.count; i += 3) {
+            swap(pos, i + 1, i + 2);
+            swap(g.attributes.normal, i + 1, i + 2);
+            swap(g.attributes.uv, i + 1, i + 2);
+            swap(g.attributes.color, i + 1, i + 2);
+          }
+          g.computeVertexNormals();
+        }
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
+        for (const key of Object.keys(g.attributes)) {
+          if (key !== 'position' && key !== 'normal' && key !== 'uv' && !(b.hasCol && key === 'color')) g.deleteAttribute(key);
+        }
+        geos.push(g);
+        const p = m.parent;
+        if (p) {
+          if (m.name) { const mark = new THREE.Object3D(); mark.name = m.name; mark.position.copy(m.position); mark.rotation.copy(m.rotation); mark.scale.copy(m.scale); p.add(mark); }
+          p.remove(m);
+        }
+      }
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, b.mat);
+      mesh.castShadow = b.cast; mesh.receiveShadow = b.recv;
+      target.add(mesh);
+    }
+  };
+  if (!flat) {
+    scene.updateMatrixWorld(true);
+    const exclude = new Set(dressing.flags || []);
+    const initial = scene.children.filter((o) => !before.has(o) && o !== woods);
+    const castle = initial.find((o) => o.userData.landmark === 'castle');
+    const villages = initial.filter((o) => o.userData.landmark === 'village');
+    const cottages = initial.filter((o) => !o.userData.landmark && o.isGroup);
+    if (castle) mergeInto(castle, [castle], exclude);
+    if (villages.length > 0) mergeInto(villages[0], villages, exclude);
+    if (cottages.length > 1) {
+      const cottageBatch = new THREE.Group();
+      scene.add(cottageBatch);
+      cottageBatch.updateMatrixWorld(true);
+      mergeInto(cottageBatch, cottages, exclude);
+      for (const c of cottages) {
+        let hasMesh = false;
+        c.traverse((x) => { if (x.isMesh || x.isSprite) hasMesh = true; });
+        if (!hasMesh) scene.remove(c);
+      }
+    }
+  }
   // Everything the dressing stood up (castle, villages, cottages, trees, rocks, grass) thins out in front of a general (src/seethrough.js):
   // cleared over him with a soft blended rim; the castle and the village houses only thin to 0.45 of their picture, so a keep still reads as a keep.
   const dressed = scene.children.filter((o) => !before.has(o)), LANDMARK_KEEP = 0.45, DRESS_KEEP = 0;

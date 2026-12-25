@@ -72,18 +72,104 @@ export function fieldOf({ map, terrain, GW, GH, apron, seed }) {
   const layer = (f) => { const F = new Float32Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) F[j * w + i] = f(Math.floor(i / M) - apron, Math.floor(j / M) - apron); return F; };
   const n1 = (x, y) => vnoise(x * 1.4, y * 1.4, seed) * 0.6 + vnoise(x * 3.9, y * 3.9, seed + 5) * 0.4;
   const rock = blur(layer((x, y) => cls(x, y) === 2), w, h, 2);
-  const deep = blur(layer((x, y) => cls(x, y) === 3), w, h, 2), ford = blur(layer((x, y) => cls(x, y) === 4), w, h, 2);
+  const riverR = terrain === 3 ? 3 : 2;
+  const deep = blur(layer((x, y) => cls(x, y) === 3), w, h, riverR), ford = blur(layer((x, y) => cls(x, y) === 4), w, h, riverR);
   const wood = blur(layer((x, y) => cls(x, y) === 1), w, h, 2);
   const at = (F, i, j) => F[Math.min(h - 1, Math.max(0, j)) * w + Math.min(w - 1, Math.max(0, i))];
+  // For river battles (terrain === 3), build a connected meandering stream linking nearby water/ford cells (V-24)
+  // purely visually without altering core/tactical.js passability rules.
+  const streamSegs = [];
+  if (terrain === 3) {
+    // Build a single minimum spanning tree connecting water/ford cells into one organic meandering stream
+    // (no criss-cross X spiderweb) purely visually without changing core/tactical.js passability rules (V-24).
+    const wc = [];
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const c = cls(x, y); if (c === 3 || c === 4) wc.push([x + 0.5, y + 0.5]);
+    }
+    if (wc.length >= 2) {
+      wc.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+      const pts = [...wc];
+      const top = pts[0], bot = pts[pts.length - 1];
+      const topExtIdx = pts.length; pts.push([top[0] - 0.6, -1.5]);
+      const botExtIdx = pts.length; pts.push([bot[0] + 0.5, GH + 1.5]);
+      const adj = pts.map(() => []);
+      const link = (i, j) => { adj[i].push(j); adj[j].push(i); };
+      const used = new Set([0]);
+      while (used.size < wc.length) {
+        let bi = -1, bj = -1, bd = Infinity;
+        for (const i of used) for (let j = 0; j < wc.length; j++) {
+          if (used.has(j)) continue;
+          const d = Math.hypot(wc[i][0] - wc[j][0], wc[i][1] - wc[j][1]);
+          if (d < bd) { bd = d; bi = i; bj = j; }
+        }
+        if (bj < 0) break;
+        used.add(bj);
+        link(bi, bj);
+      }
+      link(topExtIdx, 0);
+      link(wc.length - 1, botExtIdx);
+      // Extract maximal polylines between branch/end nodes (degree !== 2) and smooth corners with 2× Chaikin cutting
+      // so the channel bends organically instead of showing a sharp V/M kink (V-24).
+      const chaikin = (line, passes = 2) => {
+        let cur = line;
+        for (let p = 0; p < passes; p++) {
+          if (cur.length < 3) break;
+          const next = [cur[0]];
+          for (let k = 0; k < cur.length - 1; k++) {
+            const a = cur[k], b = cur[k + 1];
+            next.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]]);
+            next.push([0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
+          }
+          next.push(cur[cur.length - 1]);
+          cur = next;
+        }
+        return cur;
+      };
+      const seenEdge = new Set(), eKey = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+      for (let i = 0; i < pts.length; i++) {
+        if (adj[i].length === 2) continue;
+        for (const nb of adj[i]) {
+          if (seenEdge.has(eKey(i, nb))) continue;
+          const chain = [pts[i]];
+          let prev = i, cur = nb;
+          while (true) {
+            seenEdge.add(eKey(prev, cur));
+            chain.push(pts[cur]);
+            if (adj[cur].length !== 2) break;
+            const nxt = adj[cur][0] === prev ? adj[cur][1] : adj[cur][0];
+            prev = cur; cur = nxt;
+          }
+          const sm = chaikin(chain, 2);
+          for (let k = 0; k < sm.length - 1; k++) streamSegs.push([sm[k][0], sm[k][1], sm[k + 1][0], sm[k + 1][1]]);
+        }
+      }
+    }
+  }
+  const distToStream = (x, y) => {
+    let best = 99;
+    for (let s = 0; s < streamSegs.length; s++) {
+      const [ax, ay, bx, by] = streamSegs[s], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+      const d = Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+      if (d < best) best = d;
+    }
+    return best;
+  };
   const towers = terrain === 5 ? towersOf(map, GW, GH) : null;
   const H = new Float32Array((w + 1) * (h + 1)), knoll = new Float32Array(w * h), pool = new Float32Array(w * h);
   for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) {
     const x = i / M - apron, y = j / M - apron, ii = Math.min(w - 1, i), jj = Math.min(h - 1, j), n = n1(x, y);
     // Rock cells: a rounded knoll, steep at its foot (the painted cliff band shows there), domed on top.
     const r = at(rock, ii, jj) + (n - 0.5) * 0.3, k = smooth(0.22, 0.42, r), crag = vnoise(x * 3.1, y * 3.1, seed + 17);
-    // Water cells: a pool, its bank broken by the same noise.
+    // Water cells: a pool, its bank broken by the same noise (river battles connect water cells into a meandering stream).
     const wd = at(deep, ii, jj) + (n - 0.5) * 0.2, wf = at(ford, ii, jj) + (n - 0.5) * 0.2;
-    const p = Math.max(smooth(0.3, 0.55, wd), smooth(0.3, 0.55, wf) * 0.62);
+    let p = Math.max(smooth(0.3, 0.55, wd), smooth(0.3, 0.55, wf) * 0.62);
+    if (terrain === 3 && streamSegs.length) {
+      const meander = (vnoise(x * 0.75, y * 0.75, seed + 23) - 0.5) * 0.55 + (n - 0.5) * 0.22;
+      const dSeg = distToStream(x, y) + meander;
+      const channel = smooth(0.86, 0.24, dSeg) * 0.54;
+      p = Math.max(p, channel);
+    }
     // The country: level beside the board, rolling away behind and to the sides; low in front (N09).
     const cx = Math.max(0, Math.min(GW, x)), cy = Math.max(0, Math.min(GH, y)), dx = Math.abs(x - cx), back = Math.max(0, cy - y), front = Math.max(0, y - cy);
     const dd = Math.max(dx, back), roll = vnoise(x * 0.18, y * 0.18, seed + 9);
@@ -284,7 +370,7 @@ export function waterMesh(G, F, wx0, wz0) {
   const alpha = new THREE.CanvasTexture(m0); alpha.flipY = true;
   const t = new THREE.Texture(G.img.water); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
   t.repeat.set(F.NX / SPAN.water, F.NZ / SPAN.water);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(F.NX, F.NZ), new THREE.MeshStandardMaterial({ map: t, alphaMap: alpha, transparent: true, opacity: 0.82, roughness: 0.3, metalness: 0, color: '#7f9a98', depthWrite: false }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(F.NX, F.NZ), new THREE.MeshStandardMaterial({ map: t, alphaMap: alpha, transparent: true, opacity: 0.82, roughness: 0.85, metalness: 0.02, color: '#90bec2', depthWrite: false }));
   m.rotation.x = -Math.PI / 2; m.position.set(wx0 + F.NX / 2, WATER_Y, wz0 + F.NZ / 2); m.receiveShadow = true; m.userData.noSeason = true; m.userData.water = true; m.userData.part = 'water';
   return m;
 }

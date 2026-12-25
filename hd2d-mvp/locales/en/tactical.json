@@ -133,7 +133,7 @@
  "tactical.ready_hint_phone": "Give orders or use tactics first",
  "tactical.ready_castle": " ({who} holds the castle: Castle formation)",
  "tactical.ready_hint": "Give orders and use tactics first (a tactic does not start the fight), then engage when ready.",
- "tactical.ready_alt": "While paused, or with Alt held, each squad's troops show.",
+ "tactical.ready_alt": "While paused, or with Alt held, each squad's troops show; the gold bar mark is the capture line.",
  "tactical.begin": "Engage",
  "tactical.key_space": "Space",
  "tactical.log_killed": "<em>{who} is slain</em>",
